@@ -1,0 +1,43 @@
+# Optional Home Assistant package. Install with MeshCore CYD firmware alpha.6 or later.
+rest:
+  - resource: "https://api.github.com/repos/Chanw11/Meshcore-CYD/releases?per_page=100"
+    headers:
+      Accept: application/vnd.github+json
+    scan_interval: 3600
+    timeout: 15
+    sensor:
+      - name: MeshCore CYD GitHub release
+        unique_id: meshcore_cyd_github_release
+        value_template: >-
+          {% set ns = namespace(tag='unknown', best=none) %}
+          {% for release in value_json | default([]) if value_json is defined and value_json is sequence and value_json is not string and value_json is not mapping %}
+            {% set tag = release.tag_name | default('') %}
+            {% if not release.draft | default(true) and tag is match('^v[0-9]+[.][0-9]+[.][0-9]+(?:-(?:alpha|beta|rc)[.][0-9]+)?$') %}
+              {% set number = tag[1:] | version %}
+              {% if ns.best is none or number > ns.best %}
+                {% set ns.tag = tag %}
+                {% set ns.best = number %}
+              {% endif %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.tag }}
+
+template:
+  - update:
+      - name: MeshCore CYD firmware
+        unique_id: meshcore_cyd_project_update
+        device_class: firmware
+        availability: >-
+          {{ has_value('sensor.meshcore_cyd_firmware_version')
+             and has_value('sensor.meshcore_cyd_github_release') }}
+        installed_version: "{{ states('sensor.meshcore_cyd_firmware_version') }}"
+        latest_version: >-
+          {% set current = states('sensor.meshcore_cyd_firmware_version') %}
+          {% set tag = states('sensor.meshcore_cyd_github_release') %}
+          {{ tag[1:] if tag.startswith('v') and current not in ['unknown', 'unavailable']
+              and (tag[1:] | version) > (current | version) else current }}
+        release_url: >-
+          https://github.com/Chanw11/Meshcore-CYD/releases/tag/{{ states('sensor.meshcore_cyd_github_release') }}
+        release_summary: >-
+          In ESPHome Device Builder, set meshcore_cyd_release to
+          {{ states('sensor.meshcore_cyd_github_release') }}, then choose Install and Wirelessly.

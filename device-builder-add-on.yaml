@@ -1,12 +1,15 @@
 # Append this block below your existing captive_portal: line.
 # Keep your existing API key, Wi-Fi settings, and fallback hotspot password.
 
+substitutions:
+  meshcore_cyd_release: v0.1.0-alpha.6
+
 packages:
   meshcore_cyd:
     url: https://github.com/Chanw11/Meshcore-CYD
-    ref: v0.1.0-alpha.5
+    ref: "${meshcore_cyd_release}"
     files: [firmware.yaml]
 
 external_components:
-  - source: github://Chanw11/Meshcore-CYD@v0.1.0-alpha.5
+  - source: "github://Chanw11/Meshcore-CYD@${meshcore_cyd_release}"
     components: [meshcore_ble_bridge, meshcore_storage, meshcore_controller]

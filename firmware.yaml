@@ -1,4 +1,5 @@
 substitutions:
+  meshcore_cyd_version: "0.1.0-alpha.6"
   panel: ESP32-2432S028-7789
   timezone: UTC
   calibrate_touch: "false"
@@ -9,8 +10,14 @@ esphome:
   friendly_name: MeshCore CYD
   project:
     name: chanw11.meshcore_cyd
-    version: 0.1.0-dev
+    version: "${meshcore_cyd_version}"
   min_version: 2026.12.3
+  on_boot:
+    priority: -100
+    then:
+      - text_sensor.template.publish:
+          id: cyd_firmware_version
+          state: "${meshcore_cyd_version}"
 
 esp32:
   board: esp32dev
@@ -32,3 +39,11 @@ packages:
   storage: !include packages/storage.yaml
   preferences: !include packages/preferences.yaml
   controller: !include packages/controller.yaml
+
+
+text_sensor:
+  - platform: template
+    id: cyd_firmware_version
+    name: Firmware version
+    entity_category: diagnostic
+    update_interval: never
