@@ -9,19 +9,19 @@ automation:
         event_type: meshcore_cyd_alert
         id: message
       - trigger: numeric_state
-        entity_id: sensor.meshcore_abc123_battery_percentage_t096
+        entity_id: sensor.meshcore_abc123_battery_percentage_companion
         below: 15
         id: low_battery
       - trigger: state
-        entity_id: binary_sensor.meshcore_cyd_t096_ble
+        entity_id: binary_sensor.meshcore_cyd_companion_ble
         to: "off"
         for: "00:05:00"
         id: bluetooth
       - trigger: state
         entity_id:
-          - binary_sensor.meshcore_abc123_err_pool_full_t096
-          - binary_sensor.meshcore_abc123_err_cad_timeout_t096
-          - binary_sensor.meshcore_abc123_err_rx_timeout_t096
+          - binary_sensor.meshcore_abc123_err_pool_full_companion
+          - binary_sensor.meshcore_abc123_err_cad_timeout_companion
+          - binary_sensor.meshcore_abc123_err_rx_timeout_companion
         to: "on"
         id: radio_fault
       - trigger: state
@@ -41,7 +41,7 @@ automation:
         above: 89.99
         id: storage_90_percent
       - trigger: state
-        entity_id: binary_sensor.meshcore_cyd_t096_tcp
+        entity_id: binary_sensor.meshcore_cyd_companion_tcp
         to: unavailable
         for: "00:05:00"
         id: terminal_unavailable

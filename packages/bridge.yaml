@@ -13,13 +13,13 @@ esp32_ble_tracker:
 
 ble_client:
   - id: meshcore_ble
-    mac_address: !secret t096_mac
+    mac_address: !secret companion_mac
     auto_connect: true
     on_passkey_request:
       then:
         - ble_client.passkey_reply:
             id: meshcore_ble
-            passkey: !secret t096_pin
+            passkey: !secret companion_pin
 
 meshcore_ble_bridge:
   id: meshcore_bridge
@@ -30,13 +30,13 @@ meshcore_ble_bridge:
 
 binary_sensor:
   - platform: template
-    id: t096_ble
-    name: T096 BLE
+    id: companion_ble
+    name: Companion BLE
     device_class: connectivity
     lambda: return id(meshcore_bridge).ble_ready();
   - platform: template
-    id: t096_tcp
-    name: T096 TCP
+    id: companion_tcp
+    name: Companion TCP
     device_class: connectivity
     lambda: return id(meshcore_bridge).tcp_connected();
 
@@ -44,8 +44,8 @@ sensor:
   - platform: ble_client
     ble_client_id: meshcore_ble
     type: rssi
-    id: t096_rssi
-    name: T096 BLE RSSI
+    id: companion_rssi
+    name: Companion BLE RSSI
     update_interval: 60s
   - platform: template
     id: takeover_remaining

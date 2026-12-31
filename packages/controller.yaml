@@ -16,7 +16,7 @@ esphome:
       - lambda: |-
           id(terminal).bind(!id(gui).is_failed(), *id(sd_store), *id(meshcore_bridge), *id(wall_clock), *id(custom_reply),
             {id(backlight), id(red_pwm), id(green_pwm), id(blue_pwm)},
-            {id(ambient), id(wifi_db), id(t096_rssi), id(up_seconds)},
+            {id(ambient), id(wifi_db), id(companion_rssi), id(up_seconds)},
             {id(pref_brightness),
              id(pref_screen_timeout),
              id(pref_led_brightness),

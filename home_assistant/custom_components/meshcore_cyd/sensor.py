@@ -23,7 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
     vol.Required("node_status"): cv.entity_id,
     vol.Required("companion_name"): vol.All(cv.string, vol.Length(min=1)),
-    vol.Optional("tcp", default="binary_sensor.meshcore_cyd_t096_tcp"): cv.entity_id,
+    vol.Optional("tcp", default="binary_sensor.meshcore_cyd_companion_tcp"): cv.entity_id,
     vol.Optional("action_prefix", default="meshcore_cyd"): cv.slug,
     vol.Optional("favorites", default=[]): [cv.string],
 })

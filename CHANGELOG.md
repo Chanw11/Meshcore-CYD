@@ -2,9 +2,10 @@
 
 ## 0.1.0-dev Â· Unreleased
 
-- Integrated authenticated T096 BLE, one trusted TCP client, phone takeover and encrypted ESPHome API and OTA.
+- Integrated authenticated MeshCore BLE, one trusted TCP client, phone takeover and encrypted ESPHome API and OTA.
 - Added LVGL terminal, filtered contacts and conversations, bounded SD archive, recovery tools, screen controls and configurable notifications.
 - Added HA adapter, dashboard, optional phone alerts, stale-sync send guard, sampled packets and channel antenna comparisons.
 - Added calibration logs, configurable startup tab and pulse counts, host tests and hardware acceptance guide.
 - Added a live hardware check, pasteable Device Builder packaging and offline USB image verifier.
 - Added a public GitHub-backed Device Builder configuration with a pinned package and external components.
+- Renamed BLE settings and status entities to use model-neutral companion terminology.

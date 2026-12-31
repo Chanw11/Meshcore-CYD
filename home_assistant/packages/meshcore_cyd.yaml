@@ -1,9 +1,9 @@
 # Replace the example companion ID and advertised name before installing.
 sensor:
   - platform: meshcore_cyd
-    node_status: sensor.meshcore_abc123_node_status_t096
-    companion_name: "T096"
-    tcp: binary_sensor.meshcore_cyd_t096_tcp
+    node_status: sensor.meshcore_abc123_node_status_companion
+    companion_name: "Companion"
+    tcp: binary_sensor.meshcore_cyd_companion_tcp
     favorites: []  # Optional full lowercase public keys for iPhone priority labels
 
 script:
@@ -15,10 +15,10 @@ script:
         entity_id: sensor.meshcore_cyd_sync
         state: Online
       - condition: template
-        value_template: "{{ config_entry_id('sensor.meshcore_abc123_node_status_t096') is not none }}"
+        value_template: "{{ config_entry_id('sensor.meshcore_abc123_node_status_companion') is not none }}"
       - action: meshcore.send_ui_message
         data:
-          entry_id: "{{ config_entry_id('sensor.meshcore_abc123_node_status_t096') }}"
+          entry_id: "{{ config_entry_id('sensor.meshcore_abc123_node_status_companion') }}"
         response_variable: result
       - if: "{{ result is mapping and result.get('error') }}"
         then:

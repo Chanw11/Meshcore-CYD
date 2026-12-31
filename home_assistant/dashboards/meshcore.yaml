@@ -13,7 +13,7 @@ views:
           - select.meshcore_channel
           - text.meshcore_message
           - script.meshcore_cyd_send
-          - sensor.meshcore_abc123_last_message_delivery_t096
+          - sensor.meshcore_abc123_last_message_delivery_companion
           - script.meshcore_cyd_read
           - button.meshcore_cyd_mark_all_read
           - sensor.meshcore_cyd_unread_direct
@@ -42,8 +42,8 @@ views:
         entities:
           - select.meshcore_added_contact
           - select.meshcore_discovered_contact
-          - sensor.meshcore_abc123_node_count_t096
-          - sensor.meshcore_abc123_rate_limiter_tokens_t096
+          - sensor.meshcore_abc123_node_count_companion
+          - sensor.meshcore_abc123_rate_limiter_tokens_companion
       - type: markdown
         title: Directory and repeater paths
         content: |
@@ -54,17 +54,17 @@ views:
         title: Advertised locations
         # Add enabled tracked repeater/client GPS entities here.
         entities:
-          - device_tracker.meshcore_abc123_gps_t096
+          - device_tracker.meshcore_abc123_gps_companion
       - type: entities
-        title: T096 radio
+        title: Companion radio
         entities:
-          - sensor.meshcore_abc123_node_status_t096
-          - sensor.meshcore_abc123_frequency_t096
-          - sensor.meshcore_abc123_bandwidth_t096
-          - sensor.meshcore_abc123_spreading_factor_t096
-          - sensor.meshcore_abc123_tx_power_t096
-          - sensor.meshcore_abc123_battery_percentage_t096
-          - sensor.meshcore_abc123_battery_voltage_t096
+          - sensor.meshcore_abc123_node_status_companion
+          - sensor.meshcore_abc123_frequency_companion
+          - sensor.meshcore_abc123_bandwidth_companion
+          - sensor.meshcore_abc123_spreading_factor_companion
+          - sensor.meshcore_abc123_tx_power_companion
+          - sensor.meshcore_abc123_battery_percentage_companion
+          - sensor.meshcore_abc123_battery_voltage_companion
   - title: Reception
     path: reception
     icon: mdi:antenna
@@ -73,16 +73,16 @@ views:
         title: Signal and noise floor
         hours_to_show: 24
         entities:
-          - sensor.meshcore_abc123_last_rssi_t096
-          - sensor.meshcore_abc123_last_snr_t096
-          - sensor.meshcore_abc123_noise_floor_t096
+          - sensor.meshcore_abc123_last_rssi_companion
+          - sensor.meshcore_abc123_last_snr_companion
+          - sensor.meshcore_abc123_noise_floor_companion
       - type: history-graph
         title: Packet counters
         hours_to_show: 24
         entities:
-          - sensor.meshcore_abc123_nb_recv_t096
-          - sensor.meshcore_abc123_nb_sent_t096
-          - sensor.meshcore_abc123_recv_errors_t096
+          - sensor.meshcore_abc123_nb_recv_companion
+          - sensor.meshcore_abc123_nb_sent_companion
+          - sensor.meshcore_abc123_recv_errors_companion
       - type: markdown
         title: Antenna comparison
         content: |
@@ -110,9 +110,9 @@ views:
         title: Connections
         show_header_toggle: false
         entities:
-          - binary_sensor.meshcore_cyd_t096_ble
-          - binary_sensor.meshcore_cyd_t096_tcp
-          - sensor.meshcore_cyd_t096_ble_rssi
+          - binary_sensor.meshcore_cyd_companion_ble
+          - binary_sensor.meshcore_cyd_companion_tcp
+          - sensor.meshcore_cyd_companion_ble_rssi
           - sensor.meshcore_cyd_wifi_rssi
           - sensor.meshcore_cyd_phone_takeover_remaining
           - button.meshcore_cyd_phone_takeover_5_min

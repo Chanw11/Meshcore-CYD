@@ -150,7 +150,7 @@ void Controller::row_(const Str &s, int action, uint32_t color) {
 void Controller::header_() {
   auto t = clock_->now();
   Str text = t.is_valid() ? t.strftime("%H:%M") : "--:--";
-  text += "  " + (node_.empty() ? "T096" : node_.substr(0, 9));
+  text += "  " + (node_.empty() ? "Companion" : node_.substr(0, 9));
   text += link_->ble_ready() ? "  B+" : "  B-";
   text += wifi::global_wifi_component->is_connected() ? " W+" : " W-";
   text += fresh_() ? " H+" : " H-";
@@ -358,7 +358,7 @@ void Controller::draw_() {
     case STATS:
     case RADIO:
       if (page_ == RADIO) row_("Configure using phone takeover", NAV + PHONE, GREEN);
-      row_((node_.empty() ? "T096" : node_) + "   " + (battery_ < 0 ? "" : to_string(battery_) + "%") + "\n" +
+      row_((node_.empty() ? "Companion" : node_) + "   " + (battery_ < 0 ? "" : to_string(battery_) + "%") + "\n" +
            (rssi_ ? db(rssi_) : "--") + "    SNR " + (snr_ > -100 ? to_string(snr_).substr(0, 5) : "--"));
       if (!fresh_()) row_("Offline / cached values", 0, RED);
       row_(info_.empty() ? "Waiting for HA radio data" : info_);

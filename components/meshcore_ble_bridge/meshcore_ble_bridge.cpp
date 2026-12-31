@@ -244,7 +244,7 @@ void MeshCoreBLEBridge::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt
       subscribing_ = handshake_ = false;
       ready_ = true;
       next_delay_ = initial_delay_;
-      ESP_LOGI(TAG, "Authenticated T096 connected, MTU %u", mtu_);
+      ESP_LOGI(TAG, "Authenticated companion radio connected, MTU %u", mtu_);
       break;
     case ESP_GATTC_WRITE_CHAR_EVT:
       if (writing_ && param->write.handle == rx_) {

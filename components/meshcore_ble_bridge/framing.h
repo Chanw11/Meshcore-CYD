@@ -6,7 +6,7 @@
 
 namespace esphome::meshcore_ble_bridge {
 
-// MeshCore BaseSerialInterface.h for the T096. meshcore_py accepts up to 300,
+// MeshCore BaseSerialInterface.h for the companion radio. meshcore_py accepts up to 300,
 // but this radio drops writes longer than 176, and each NUS write is one command.
 static constexpr size_t FRAME_LIMIT = 176;
 static constexpr size_t HEADER_SIZE = 3;

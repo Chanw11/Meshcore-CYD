@@ -65,24 +65,24 @@ class PublicData(unittest.TestCase):
         duplicate = dict(CONTACT, public_key=KEY[:12] + "0" * 52)
         collision = model.directory([CONTACT, duplicate], [])
         with self.assertRaises(ValueError):
-            model.command("send", KEY[:12], "ambiguous", collision, "T096")
+            model.command("send", KEY[:12], "ambiguous", collision, "Node")
         discovered = model.directory([dict(CONTACT, added_to_node=False)], [])
         with self.assertRaises(ValueError):
-            model.command("send", KEY, "unknown", discovered, "T096")
+            model.command("send", KEY, "unknown", discovered, "Node")
 
     def test_commands_and_byte_limits(self):
-        action, args, _ = model.command("send", "c0", "é" * 77, ENTRIES, "T096")
+        action, args, _ = model.command("send", "c0", "é" * 77, ENTRIES, "Node")
         self.assertEqual(action, "send_channel_message")
         self.assertFalse(args["truncate"])
         for target, bad in (("c0", "é" * 78), (KEY, "😀" * 41), (KEY, "x\0y"), ("c00", "x")):
             with self.assertRaises(ValueError):
-                model.command("send", target, bad, ENTRIES, "T096")
-        self.assertEqual(model.command("send", KEY, "😀" * 40, ENTRIES, "T096")[1]["max_attempts"], 1)
+                model.command("send", target, bad, ENTRIES, "Node")
+        self.assertEqual(model.command("send", KEY, "😀" * 40, ENTRIES, "Node")[1]["max_attempts"], 1)
         for op in ("set_channel", "get_msg", "reboot", "set_radio", "execute_command", "reset_path"):
             with self.assertRaises(ValueError):
-                model.command(op, KEY, "anything", ENTRIES, "T096")
+                model.command(op, KEY, "anything", ENTRIES, "Node")
         for op in ("advert", "flood", "trace", "telemetry", "status", "path"):
-            self.assertNotIn("anything", str(model.command(op, KEY, "anything", ENTRIES, "T096")))
+            self.assertNotIn("anything", str(model.command(op, KEY, "anything", ENTRIES, "Node")))
         self.assertEqual(model.short("a" * 38 + "é", 39), "a" * 38)
 
     def test_delivery(self):

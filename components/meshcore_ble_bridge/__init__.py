@@ -1,4 +1,4 @@
-"""Local T096 transport derived from matthew73210/meshcore-ble-bridge (MIT)."""
+"""Local companion radio transport derived from matthew73210/meshcore-ble-bridge (MIT)."""
 
 import esphome.codegen as cg
 from esphome.components import ble_client, socket
