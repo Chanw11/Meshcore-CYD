@@ -1,6 +1,7 @@
 #include "meshcore_controller.h"
 
 #include <cmath>
+#include <sys/time.h>
 
 #include "esphome/components/wifi/wifi_component.h"
 
@@ -18,6 +19,8 @@ void Controller::bind(bool display_ok, Archive &sd, Bridge &link, time::RealTime
   in_ = inputs;
   numbers_ = settings;
   toggles_ = toggles;
+  link.can_receive([this]() { return sd_ && sd_->can_append(); });
+  link.on_event([this](const meshcore_ble_bridge::RadioEvent &e) { on_wire_(e); });
   sd.on_record([this](const Record &r, bool live) { receive_(r, live); });
   if (!display_ok || !lv_display_get_default()) return;
   root_ = lv_screen_active();
@@ -28,8 +31,25 @@ void Controller::bind(bool display_ok, Archive &sd, Bridge &link, time::RealTime
   go_(page_);
 }
 
+void Controller::on_wire_(const meshcore_ble_bridge::RadioEvent &e) {
+  if (e.kind == "clock" && e.stamp >= 1609459200 && !clock_->now().is_valid()) {
+    timeval wall{e.stamp, 0};
+    settimeofday(&wall, nullptr);
+  }
+  if (e.kind == "message") {
+    message(e.target, e.name, e.sender, e.body, e.stamp, e.status, e.info, true);
+  } else if (e.kind == "contact") {
+    if (sd_->can_append()) contact(e.target, e.name, e.sender, e.info);
+  } else if (e.kind == "status") {
+    notice_(e.body);
+  }
+  if (e.kind == "radio" || e.rssi < 0 || e.snr > -100)
+    radio(e.kind == "radio" ? e.name : "", -1, e.rssi, e.snr,
+          e.kind == "radio" ? e.info : "", e.kind == "radio" ? e.body : "", e.target, true);
+}
+
 void Controller::message(const Str &target, const Str &name, const Str &sender, const Str &body, int stamp,
-                         const Str &status, const Str &info) {
+                         const Str &status, const Str &info, bool wire) {
   if (!sd_ || !destination(target) || body.empty()) return;
   Record r{};
   copy_text(r.key, target);
@@ -37,7 +57,7 @@ void Controller::message(const Str &target, const Str &name, const Str &sender, 
   copy_text(r.sender, sender);
   copy_text(r.text, body);
   copy_text(r.meta, status + " " + info);
-  r.ts = stamp;
+  r.ts = stamp >= 1609459200 ? stamp : (clock_->now().is_valid() ? clock_->timestamp_now() : 0);
   r.flags = channel_key(target) ? 0 : DIRECT;
   if (status == "rx")
     r.flags |= UNREAD;
@@ -46,10 +66,23 @@ void Controller::message(const Str &target, const Str &name, const Str &sender, 
   else
     r.flags |= OUTGOING;
   // Live and replayed receipts share an ID. Different send states remain distinct.
-  Str identity = target + "|" + std::to_string(stamp) + "|" + sender + "|" + body;
+  Str identity = target.substr(0, 12) + "|" + std::to_string(stamp) + "|" +
+                 (channel_key(target) ? sender : "") + "|" + body;
   if (r.flags & OUTGOING) identity += "|" + status;
   r.id = key_id(identity.c_str());
-  if (!sd_->append(r)) notice_("Archive busy");
+  // HA can use receipt time and a full DM key while the radio reports
+  // sender time and a six-byte prefix. Pair these without matching across channels.
+  const bool incoming = status == "rx";
+  const bool mirrored = incoming || status == "submitted" || status == "sent";
+  const Str key = target.substr(0, 12) + "|" + (incoming ? (channel_key(target) ? sender : "in") : "out") +
+                  "|" + body;
+  const uint32_t fingerprint = key_id(key.c_str());
+  if (mirrored && mirrors_.paired(fingerprint, millis(), wire)) return;
+  if (!sd_->append(r)) {
+    notice_("Archive busy");
+    return;
+  }
+  if (mirrored) mirrors_.remember(fingerprint, millis(), wire);
 }
 
 void Controller::contact(const Str &target, const Str &name, const Str &kind, const Str &info) {
@@ -66,8 +99,8 @@ void Controller::contact(const Str &target, const Str &name, const Str &kind, co
 }
 
 void Controller::radio(const Str &name, int battery, int rssi, float snr, const Str &info, const Str &packet,
-                       const Str &channel) {
-  heartbeat_ = millis();
+                       const Str &channel, bool wire) {
+  if (!wire) heartbeat_ = millis();
   if (!name.empty()) node_ = name;
   if (battery >= 0) battery_ = battery;
   if (rssi < 0) {
@@ -100,8 +133,23 @@ void Controller::read_all() {
 }
 
 bool Controller::request_(const Str &op, const Str &target, const Str &body) {
+  if (op == "send" && !link_->tcp_connected()) {
+    uint32_t ts = clock_->now().is_valid() ? clock_->timestamp_now() : 0;
+    if (!link_->local_ready() || !link_->send_text(target, body, ts)) {
+      notice_("Check BLE, clock or busy radio");
+      return false;
+    }
+    notice_("Submitted to companion");
+    return true;
+  }
+  if (op == "refresh" && !link_->tcp_connected()) {
+    bool started = link_->refresh_directory();
+    notice_(started ? "Reading companion directory" : "Wait for local BLE");
+    return started;
+  }
+  if ((op == "antenna_start" || op == "antenna_stop") && !fresh_()) return receiving_();
   if ((op == "send" || op == "antenna_start") && !fresh_()) {
-    notice_("Sync stale - not sent");
+    notice_("Use Mesh > Local mode");
     return false;
   }
   if (!online() || (op != "read" && (!link_->tcp_connected() || link_->remaining_seconds() != 0))) {
@@ -144,6 +192,12 @@ void Controller::receive_(const Record &r, bool live) {
     for (int i = 5; i > 0; --i) packet_[i] = std::move(packet_[i - 1]);
     packet_[0] = Str(r.sender) + "  " + r.meta;
     bool incoming = !(r.flags & OUTGOING);
+    if (incoming) activity_.received(millis(), r.flags & DIRECT);
+    else if (!strncmp(r.meta, "ack ", 4) || !strncmp(r.meta, "delivered ", 10)) ++activity_.acknowledgements;
+    else if (!strncmp(r.meta, "failed ", 7)) ++activity_.failures;
+    else if (!strncmp(r.meta, "accepted ", 9) || !strncmp(r.meta, "sent ", 5) ||
+             !strncmp(r.meta, "submitted ", 10)) ++activity_.sent;
+    if (page_ == ACTIVITY) paint_ = true;
     bool mention = !node_.empty() && Str(r.text).find(node_) != Str::npos;
     if (incoming && !(r.flags & MUTED)) {
       Alert a = mention ? MENTION : (r.flags & FAVORITE) ? STAR : (r.flags & DIRECT) ? DIRECT_MSG : CHANNEL;
@@ -273,7 +327,9 @@ void Controller::loop() {
   if (now - slow_ >= 1000) {
     slow_ = now;
     if (!online() || !link_->tcp_connected()) heartbeat_ = 0;
-    if (testing_ && !fresh_()) {
+    activity_.advance(now);
+    if (page_ == ACTIVITY) paint_ = true;
+    if (testing_ && !receiving_()) {
       testing_ = false;
       notice_("Test interrupted - results in RAM");
     }
@@ -281,9 +337,10 @@ void Controller::loop() {
       mounted_ = sd_->mounted();
       pending_ = true;
     }
-    if (pending_ && !loading_ && (page_ == CHATS || page_ == CONTACTS || page_ == THREAD)) refresh_();
+    if (pending_ && !loading_) refresh_();
     if (bar_) header_();
-    if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD) paint_ = true;
+    if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD ||
+        page_ == RADIO || page_ == MESH) paint_ = true;
   }
   if (page_ == CALIBRATE && !calibration_required_ && !touch_down_ && now - calibration_activity_ > 45000) {
     go_(HARDWARE);

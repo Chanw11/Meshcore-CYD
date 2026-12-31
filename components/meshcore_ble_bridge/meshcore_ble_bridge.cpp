@@ -34,9 +34,23 @@ void MeshCoreBLEBridge::close_tcp_() {
 
 void MeshCoreBLEBridge::reset_ble_() {
   close_tcp_();
+  radio_.reset();
+  was_tcp_ = ha_contacts_ = false;
+  ha_pending_ = 0;
   handshake_ = authenticated_ = verifying_ = subscribing_ = ready_ = writing_ = false;
   mtu_ = 23;
   rx_ = tx_ = cccd_ = 0;
+}
+
+bool MeshCoreBLEBridge::set_local_only(bool value) {
+  if (local_only_ == value) return true;
+  if (writing_ || radio_.busy() || ha_pending_ || !frame_.empty()) return false;
+  if (value) {
+    if (link_.connected() && (!link_.flush_tx() || millis() - link_.last_io() < 500)) return false;
+    close_tcp_();
+  }
+  local_only_ = value;
+  return true;
 }
 
 int MeshCoreBLEBridge::remaining_seconds() const { return release_.remaining(millis()); }
@@ -69,6 +83,7 @@ void MeshCoreBLEBridge::loop() {
   if (!initialized_)
     return;
   const uint32_t now = millis();
+  radio_.tick(now);
   if (release_.active()) {
     if (release_.remaining(now) == 0)
       takeover(0);
@@ -98,21 +113,30 @@ void MeshCoreBLEBridge::loop() {
     return retry_("BLE no longer established");
   if (writing_ && now - write_started_ >= 10000)
     return retry_("GATT write timeout");
-  if (!network::is_connected()) {
-    if (link_.connected() || writing_)
-      close_tcp_();
-    else
-      listener_.close();
-    return;
-  }
+  if (radio_.expired(now)) return retry_("Local command timeout");
+  const bool accept = !local_only_ && network::is_connected();
+  if (!accept && link_.connected()) close_tcp_();
+  if (!accept) listener_.close();
   if (!link_.connected()) {
-    if (writing_)
-      return;
-    listener_.poll(link_, true);
+    if (was_tcp_) {
+      // Never let a delayed response from a lost session satisfy a local query.
+      if (ha_pending_ || writing_) return retry_("TCP disconnected during command");
+      was_tcp_ = false;
+      frame_.reset();
+      radio_.reset();
+      idle_since_ = now;
+    }
+    if (writing_) return;
+    if (accept && !radio_.busy()) listener_.poll(link_, true);
     // Leave no listener backlog from which a second client could inherit control.
     if (link_.connected()) {
+      was_tcp_ = true;
+      radio_.reset();
       listener_.close();
       frame_.reset();
+    } else if (radio_.observer && (local_only_ || now - idle_since_ >= 15000)) {
+      auto f = radio_.next(now);
+      if (f.len) write_command_(f.data, f.len);
     }
     return;
   }
@@ -137,13 +161,47 @@ void MeshCoreBLEBridge::read_command_() {
   }
   if (frame_.need())
     return;
+  auto *command = frame_.payload();
+  if (command[0] == 10 && frame_.size() == 1 && radio_.replay_waiting()) {
+    // Reply only to a normal queue request. Do not issue another consuming
+    // command to the radio until all retained local frames have been served.
+    const auto &oldest = radio_.oldest();
+    if (link_.tx_free() < oldest.len + HEADER_SIZE) return;
+    send_reply_(oldest.data, oldest.len);
+    if (link_.connected()) radio_.pop();
+    frame_.reset();
+    return;
+  }
+  radio_.observe_send(command, frame_.size());
+  if (command[0] == 4) ha_contacts_ = true;
+  ++ha_pending_;
+  write_command_(command, frame_.size());
+}
+
+void MeshCoreBLEBridge::write_command_(uint8_t *data, size_t len) {
   // The radio treats every BLE write as one command. Never split or retry.
   writing_ = true;
   write_started_ = millis();
   if (esp_ble_gattc_write_char(parent()->get_gattc_if(), parent()->get_conn_id(), rx_,
-                               static_cast<uint16_t>(frame_.size()), frame_.payload(),
+                               static_cast<uint16_t>(len), data,
                                ESP_GATT_WRITE_TYPE_RSP, ESP_GATT_AUTH_REQ_MITM) != ESP_OK)
     retry_("GATT write rejected");
+}
+
+void MeshCoreBLEBridge::notification_(const uint8_t *data, size_t len) {
+  if (!len || len > FRAME_LIMIT) return;
+  radio_.receive(data, len, millis());
+  if (!link_.connected()) return;
+  const uint8_t code = data[0];
+  if (code < 0x80 && ha_pending_ && !(ha_contacts_ && (code == 2 || code == 3))) {
+    --ha_pending_;
+    if (code == 4 || code == 1) ha_contacts_ = false;
+  }
+  send_reply_(data, len);
+  if (code == 5 && radio_.replay_waiting()) {
+    const uint8_t waiting[] = {0x83};
+    send_reply_(waiting, sizeof(waiting));
+  }
 }
 
 void MeshCoreBLEBridge::send_reply_(const uint8_t *data, size_t len) {
@@ -243,6 +301,7 @@ void MeshCoreBLEBridge::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt
       node_state = esp32_ble_tracker::ClientState::ESTABLISHED;
       subscribing_ = handshake_ = false;
       ready_ = true;
+      idle_since_ = millis();
       next_delay_ = initial_delay_;
       ESP_LOGI(TAG, "Authenticated companion radio connected, MTU %u", mtu_);
       break;
@@ -256,7 +315,7 @@ void MeshCoreBLEBridge::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt
       break;
     case ESP_GATTC_NOTIFY_EVT:
       if (ready_ && param->notify.handle == tx_ && param->notify.conn_id == parent()->get_conn_id())
-        send_reply_(param->notify.value, param->notify.value_len);
+        notification_(param->notify.value, param->notify.value_len);
       break;
     default:
       break;

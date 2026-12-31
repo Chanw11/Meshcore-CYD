@@ -1,10 +1,146 @@
 // c++ -std=c++17 tests/bridge.cpp -o bridge-test
 #include "../components/meshcore_ble_bridge/framing.h"
+#include "../components/meshcore_ble_bridge/companion.h"
 #include <cassert>
+#include <vector>
 
 using namespace esphome::meshcore_ble_bridge;
 
+static void test_radio() {
+  Companion radio;
+  std::vector<RadioEvent> events;
+  radio.observer = [&](const RadioEvent &e) { events.push_back(e); };
+  bool space = false;
+  radio.can_receive = [&]() { return space; };
+  uint32_t now = 15000;
+  auto expect = [&](int code) {
+    now += 150;
+    auto f = radio.next(now);
+    assert(f.len && f.data[0] == code);
+    assert(radio.busy() && !radio.next(now + 1).len);
+    return f;
+  };
+  auto receive = [&](std::initializer_list<uint8_t> p) { radio.receive(p.begin(), p.size(), ++now); };
+  auto self = [&](char name, int power = 12) {
+    uint8_t info[59]{5, 1, uint8_t(power), 22};
+    info[58] = name;
+    size_t previous = events.size();
+    radio.receive(info, sizeof(info), ++now);
+    assert(events.at(previous).name == std::string(1, name));
+  };
+  assert(expect(22).data[1] == 3);
+  receive({13, 10, 40, 2});
+  expect(1);
+  self('A');
+  expect(5);
+  receive({9, 1, 2, 3, 100});
+  assert(events.back().kind == "clock" && events.back().stamp == 0x64030201);
+  assert(expect(31).data[1] == 0);
+  receive({1, 2});
+  assert(expect(31).data[1] == 1);
+  uint8_t channel[50]{18, 1, '#', 't', 'e', 's', 't'};
+  memset(channel + 34, 'X', 16);
+  radio.receive(channel, sizeof(channel), ++now);
+  assert(events.back().name == "#test" && events.back().target == "c1");
+  expect(4);
+  receive({2, 1, 0, 0, 0});
+  uint8_t contact[148]{3};
+  contact[33] = 2;
+  contact[35] = 0x42;
+  contact[36] = 0xab;
+  contact[38] = 0x65;
+  contact[100] = 'R';
+  radio.receive(contact, sizeof(contact), ++now);
+  assert(events.back().sender == "repeater" && events.back().info == "Path: AB00 6500");
+  assert(radio.busy());
+  receive({4, 0, 0, 0, 0});
+  assert(radio.ready() && !radio.busy() && !radio.next(now + 200).len);
+  space = true;
+  expect(10);
+  receive({0x88, 244, 150, 20});
+  assert(radio.busy() && events.back().snr == -3 && events.back().rssi == -106);
+  receive({17, 248, 0, 0, 1, 3, 0, 8, 7, 6, 5, ' ', 'T', ':', ' ', ' ', 'H', 'i', ' '});
+  const auto &ch = events.back();
+  assert(ch.name == "#test" && ch.sender == "T" && ch.body == "Hi" && ch.status == "rx");
+  assert(ch.stamp == 0x05060708 && ch.snr == -2 && ch.target == "c1");
+  assert(radio.replay_waiting() && radio.oldest().data[0] == 17);
+  expect(10);
+  receive({8, 0, 255, 0, 8, 7, 6, 5, 'U', ':', ' ', 'Y'});
+  assert(events.back().name == "Public" && events.back().target == "c0");
+  expect(10);
+  receive({16, 4, 0, 0, 1, 2, 3, 4, 5, 6, 255, 2, 1, 2, 3, 4, 0, 0, 0, 0, 'Z'});
+  assert(events.back().body == "Z" && events.back().target == "010203040506");
+  expect(10);
+  receive({10});
+  assert(!radio.next(now + 200).len);
+  receive({0x83});
+  for (uint8_t i = 0; i < 9; ++i) {
+    expect(10);
+    receive({8, 0, 0, 0, i, 0, 0, 0, 'A'});
+  }
+  for (int i = 1; i <= 8; ++i) {
+    assert(radio.replay_waiting() && radio.oldest().data[4] == i);
+    radio.pop();
+  }
+  assert(!radio.replay_waiting());
+  assert(!radio.send("c256", "Hello", 1, now) && !radio.send("c1", std::string(158, 'x'), 1, now));
+  assert(radio.send("c1", "Hello", 0, now));
+  auto f = expect(3);
+  assert(f.data[2] == 1 && f.data[6] == 100 && f.len == 12);
+  receive({0});
+  assert(events.back().status == "accepted" && events.back().target == "c1");
+  radio.observe_send(f.data, f.len);
+  assert(events.back().status == "submitted" && events.back().body == "Hello");
+  assert(radio.send("010203040506", "Hello", 55, now));
+  f = expect(2);
+  assert(f.data[7] == 1 && f.data[12] == 6 && f.data[3] == 55 && f.len == 18);
+  receive({6, 1, 1, 2, 3, 4, 0, 0, 0, 0});
+  receive({0x82, 1, 2, 3, 5, 8, 7, 6, 5});
+  assert(events.back().status == "accepted");
+  receive({0x82, 1, 2, 3, 4, 1, 0, 0, 0});
+  assert(events.back().status == "delivered" && events.back().info == "1 ms");
+  assert(radio.send("010203040506", "Again", 56, now));
+  expect(2);
+  receive({6, 1, 1, 2, 3, 4, 0, 0, 0, 0});
+  assert(!radio.send("010203040506", "Blocked", 57, now));
+  now += 5001;
+  radio.tick(now);
+  assert(events.back().status == "unconfirmed");
+  assert(!radio.rename("") && !radio.rename("  ") && radio.rename("B"));
+  assert(expect(8).data[1] == 'B');
+  receive({0});
+  assert(radio.busy());
+  expect(1);
+  self('B');
+  assert(events.back().status == "verified");
+  assert(radio.power_dbm() == 12 && radio.max_dbm() == 22);
+  assert(!radio.set_power(-10) && !radio.set_power(23) && radio.set_power(-9));
+  assert(expect(12).data[1] == 247);
+  receive({0});
+  assert(radio.busy() && !radio.set_power(2));
+  expect(1);
+  self('B', -9);
+  assert(radio.power_dbm() == -9 && events.back().status == "verified");
+  assert(radio.set_power(1));
+  expect(12);
+  receive({1, 6});
+  assert(events.back().status == "failed" && radio.power_dbm() == -9);
+  assert(radio.refresh());
+  expect(22);
+  assert(radio.expired(now + 15000));
+  radio.reset();
+  assert(!radio.busy() && !radio.ready());
+  auto size = events.size();
+  receive({16, 0, 0, 0});
+  receive({17, 0, 0, 0, 0, 0, 0, 0});
+  receive({7, 1, 2, 3, 4, 5, 6, 0, 1, 7, 8, 9, 0, 'X'});
+  assert(events.size() == size);
+  receive({8, 0, 255, 0, 8, 7, 6, 5, 'U', ':', ' ', 'Y'});
+  assert(events.size() == size + 1 && !radio.replay_waiting());
+}
+
 int main() {
+  test_radio();
   for (size_t n = 1; n <= FRAME_LIMIT; ++n) {
     uint8_t data[FRAME_LIMIT]{}, wire[HEADER_SIZE + FRAME_LIMIT]{};
     for (size_t i = 0; i < n; ++i)

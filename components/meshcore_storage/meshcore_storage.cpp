@@ -34,12 +34,13 @@ bool directory(const char *dir) {
 }
 
 // Only generated hexadecimal names with a matching, valid journal are owned.
-template<typename Fn> bool scan(bool contacts, Fn fn) {
+template<typename Fn> bool scan(bool contacts, Fn fn, const uint8_t *remaining = nullptr) {
   DIR *dir = opendir(contacts ? PEOPLE : CHATS);
   if (!dir) return false;
   bool ok = true;
   unsigned int index = 0;
   while (auto *entry = readdir(dir)) {
+    if (remaining && !*remaining) break;
     if (++index % 8 == 0) vTaskDelay(1);
     if (strlen(entry->d_name) != 12 || strcasecmp(entry->d_name + 8, ".mc1")) continue;
     unsigned hash;
@@ -79,7 +80,7 @@ void Storage::setup() {
   snapshots_ = xQueueCreate(1, sizeof(Stats));
   if (!requests_ || !replies_ || !snapshots_ ||
       xTaskCreate([](void *arg) { static_cast<Storage *>(arg)->run_(); },
-                  "mc_sd", 7168, this, 1, nullptr) != pdPASS) {
+                  "mc_sd", 9216, this, 1, nullptr) != pdPASS) {
     if (requests_) vQueueDelete(requests_);
     if (replies_) vQueueDelete(replies_);
     if (snapshots_) vQueueDelete(snapshots_);
@@ -97,7 +98,8 @@ void Storage::loop() {
 }
 
 bool Storage::append(const Record &row) {
-  if (!row.valid() || is_log(row.key) || !strcmp(row.key, "contacts")) return false;
+  if (!row.valid() || is_log(row.key) || !strcmp(row.key, "contacts") ||
+      !strcmp(row.key, "graph") || !strcmp(row.key, "archive")) return false;
   Request req{row, 0, Op::APPEND};
   if (requests_ && xQueueSend(requests_, &req, 0)) return true;
   ++dropped_;
@@ -160,10 +162,12 @@ void Storage::test_() {
   }
 }
 
-bool Storage::submit_(Op op, const std::string &key, uint32_t arg, uint8_t filter) {
+bool Storage::submit_(Op op, const std::string &key, uint32_t arg, uint8_t filter, const std::string &query) {
   Request req{};
   if (key.size() >= sizeof(req.row.key) || key.find('\0') != std::string::npos) return false;
+  if (query.size() >= sizeof(req.row.text) || query.find('\0') != std::string::npos) return false;
   memcpy(req.row.key, key.c_str(), key.size() + 1);
+  memcpy(req.row.text, query.c_str(), query.size() + 1);
   req.arg = arg;
   req.row.flags = filter;
   req.op = op;
@@ -307,7 +311,29 @@ void Storage::adjust_(const Record &row, int64_t diff) {
   if (!(row.flags & MUTED)) alerts = diff + alerts < 0 ? 0 : alerts + diff;
 }
 
+// Direct BLE messages carry only a six-byte key prefix. Resolve it against
+// verified local contacts before choosing a journal. Leave ambiguous prefixes
+// alone and never associate an unknown sender by display name.
+static void resolve_direct(Record &row) {
+  if (!(row.flags & DIRECT) || (row.flags & CONTACT) || strlen(row.key) != 12) return;
+  char key[sizeof(row.key)]{}, name[sizeof(row.name)]{};
+  unsigned matches = 0;
+  bool valid = scan(true, [&](const char *, uint32_t, const Frame &f) {
+    if (strlen(f.row.key) == 64 && !strncasecmp(row.key, f.row.key, 12)) {
+      ++matches;
+      memcpy(key, f.row.key, sizeof(key));
+      memcpy(name, f.row.name, sizeof(name));
+    }
+  });
+  if (valid && matches == 1) {
+    if (name[0] && !strcmp(row.key, row.sender)) memcpy(row.sender, name, sizeof(name));
+    if (name[0] && !strcmp(row.key, row.name)) memcpy(row.name, name, sizeof(name));
+    memcpy(row.key, key, sizeof(key));
+  }
+}
+
 void Storage::store_(Record &row) {
+  if (state_.mounted) resolve_direct(row);
   const bool contact = row.flags & CONTACT;
   if (row.flags & (CONTACT | HISTORICAL | OUTGOING)) row.flags &= ~UNREAD;
   bool found_flags = false;
@@ -399,7 +425,33 @@ void Storage::modify_(const Request &req, bool contact) {
   }
 }
 
-void Storage::page_(bool contacts, uint32_t offset, uint8_t filter) {
+// A long search must not monopolize the worker during a radio burst. Never
+// reorder the FIFO or run another navigation request inside this one. Close
+// the journal before writes, since FatFs may lock an open reader.
+bool Storage::serve_writes_(Journal *journal, const char *path) {
+  if (fault_) return false;
+  if (!uxQueueMessagesWaiting(requests_)) return true;
+  Request next;
+  bool paused = false;
+  for (int n = 0; n < 4 && xQueuePeek(requests_, &next, 0); ++n) {
+    if (next.op != Op::APPEND && next.op != Op::LOG) break;
+    if (journal && !paused) {
+      journal->close();
+      paused = true;
+    }
+    if (!xQueueReceive(requests_, &next, 0)) break;
+    if (next.op == Op::APPEND) store_(next.row);
+    else log_(next.row);
+    if (fault_) return false;
+  }
+  if (paused && !journal->resume(path)) {
+    error_("Search interrupted", true);
+    return false;
+  }
+  return true;
+}
+
+void Storage::page_(bool contacts, uint32_t offset, uint8_t filter, const char *query, bool archive) {
   // Keep only four ranked references. Later pages trade extra directory
   // scans for a constant footprint even on cards with thousands of contacts.
   struct Rank {
@@ -416,13 +468,23 @@ void Storage::page_(bool contacts, uint32_t offset, uint8_t filter) {
   while (slots_) {
     Rank best[4]{};
     unsigned size = 0;
-    if (!scan(contacts, [&](const char *, uint32_t hash, Frame &frame) {
-          if (!matches(frame.row, filter)) return;
-          if (!frame.unread && expired(frame.row, now, days_)) return;
+    if (!scan(contacts, [&](const char *path, uint32_t hash, Frame &frame) {
+          if (!serve_writes_()) return;
+          if (frame.unread) frame.row.flags |= UNREAD;
+          if (!matches(frame.row, filter) || !search_match(frame.row, query)) return;
+          if (!archive && !frame.unread && expired(frame.row, now, days_)) return;
           for (int i = 0; i < 4; ++i)
-            if (volatile_[i] && !strcmp(cache_[i].key, frame.row.key) &&
+            if (!archive && volatile_[i] && !strcmp(cache_[i].key, frame.row.key) &&
                 bool(cache_[i].flags & CONTACT) == contacts) return;
           Rank item{bool(frame.row.flags & PINNED), frame.row.ts, hash};
+          if (archive) {
+            struct stat info{};
+            if (stat(path, &info) || info.st_size < 0) {
+              error_("Journal size unavailable");
+              return;
+            }
+            item = {false, uint32_t(info.st_size), hash};
+          }
           if (has_cursor && !cursor.before(item)) return;
           unsigned pos = 0;
           while (pos < size && best[pos].before(item)) ++pos;
@@ -432,6 +494,7 @@ void Storage::page_(bool contacts, uint32_t offset, uint8_t filter) {
           best[pos] = item;
         }))
       error_("Index skipped errors");
+    if (fault_) return;
     for (unsigned i = 0; i < size && slots_; ++i) {
       cursor = best[i];
       has_cursor = true;
@@ -447,13 +510,19 @@ void Storage::page_(bool contacts, uint32_t offset, uint8_t filter) {
         return;
       }
       if (item.unread) item.row.flags |= UNREAD;
+      if (archive) {
+        item.row.id = cursor.ts;
+        snprintf(item.row.text, sizeof(item.row.text), "%u messages / %u unread", unsigned(item.count),
+                 unsigned(item.unread));
+      }
       emit_(item.row, false);
     }
     if (size < 4) break;
   }
 }
 
-void Storage::history_(const char *key, uint32_t offset, bool exporting) {
+void Storage::history_(const char *key, uint32_t &offset, bool exporting, const char *query, uint8_t filter,
+                       Record *batch) {
   char path[64];
   uint16_t days = days_;
   if (is_log(key)) {
@@ -479,10 +548,15 @@ void Storage::history_(const char *key, uint32_t offset, bool exporting) {
   }
   Frame frame{};
   uint32_t read_to = 0, written = 0, visited = 0;
+  uint8_t prefs = 0;
   const auto now = uint32_t(::time(nullptr));
   while ((result = journal.previous(frame, key)) == Result::OK) {
-    if (!visited) read_to = frame.read_to;
+    if (!visited) {
+      read_to = frame.read_to;
+      prefs = frame.row.flags & PREFERENCES;
+    }
     if (++visited % 32 == 0) vTaskDelay(1);
+    if (!out && visited % 8 == 0 && !serve_writes_(&journal, path)) return;
     if (frame.control) continue;
     auto &r = frame.row;
     if (frame.count <= read_to) r.flags &= ~UNREAD;
@@ -505,14 +579,26 @@ void Storage::history_(const char *key, uint32_t offset, bool exporting) {
       }
     } else {
       if (!(r.flags & UNREAD) && expired(r, now, days)) continue;
+      r.flags = (r.flags & ~PREFERENCES) | prefs;
+      if (!matches(r, filter) || !search_match(r, query)) continue;
+      SignalPoint point{};
+      if (batch && !parse_signal(r, point)) continue;
       if (offset) {
         --offset;
         continue;
       }
-      emit_(r, false);
+      if (batch) {
+        add_point(*batch, point);
+        if (batch->id < 6) continue;
+        emit_(*batch, false);
+        *batch = {};
+      } else {
+        emit_(r, false);
+      }
       if (!slots_) break;
     }
   }
+  if (batch && batch->id) emit_(*batch, false);
   if (out && fclose(out)) error_("Export close failed");
   if (journal.damaged()) error_("Damaged sector skipped");
   if (result == Result::IO || result == Result::FOREIGN) error_("Read failed", result == Result::IO);
@@ -521,13 +607,14 @@ void Storage::history_(const char *key, uint32_t offset, bool exporting) {
 void Storage::cached_(Request &req) {
   const char *key = req.row.key;
   bool contacts = !strcmp(key, "contacts");
+  bool searching = !*key && req.row.text[0];
   auto &offset = req.arg;
   for (unsigned i = 0; i < 4; ++i) {
     Record &r = cache_[i];
     if (!r.key[0]) continue;
     const bool in_memory = !state_.mounted || volatile_[i];
     if (req.op == Op::LOAD && !in_memory) continue;
-    if (req.op == Op::LOAD && (*key == 0 || contacts)) {
+    if (req.op == Op::LOAD && !searching && (*key == 0 || contacts)) {
       if (bool(r.flags & CONTACT) != contacts || !matches(r,req.row.flags)) continue;
       bool seen = false;
       for (unsigned j = 0; j < i; ++j)
@@ -539,6 +626,8 @@ void Storage::cached_(Request &req) {
     }
     if (req.op == Op::LOAD) {
       if (!contacts && (r.flags & CONTACT)) continue;
+      if (searching && !matches(r, req.row.flags)) continue;
+      if (!search_match(r, req.row.text)) continue;
       if (offset) --offset;
       else emit_(r, false);
     } else if (req.op == Op::FLAGS) {
@@ -571,13 +660,28 @@ void Storage::service_(Request &req) {
       slots_ = 4;
       cached_(req);
       if (state_.mounted && slots_) {
-        if (!*key || !strcmp(key, "contacts")) page_(*key != 0, req.arg, req.row.flags);
-        else history_(key, req.arg, false);
+        if (!*key && req.row.text[0]) {
+          // Directory order across conversations, newest first within each.
+          // Share the skip count across journals and cap output at four rows.
+          if (!scan(false, [&](const char *, uint32_t, Frame &tail) {
+                if (!serve_writes_()) return;
+                history_(tail.row.key, req.arg, false, req.row.text, req.row.flags);
+              }, &slots_))
+            error_("Search skipped damaged journals");
+        } else if (!*key || !strcmp(key, "contacts") || !strcmp(key, "archive")) {
+          page_(!strcmp(key, "contacts"), req.arg, req.row.flags, req.row.text, !strcmp(key, "archive"));
+        } else if (!strcmp(key, "graph")) {
+          // The request is no longer needed. Reuse its payload for graph data.
+          req.row = {};
+          history_("statistics", req.arg, false, "", 0, &req.row);
+        } else {
+          history_(key, req.arg, false, req.row.text);
+        }
       }
       emit_({}, false);
       break;
     case Op::EXPORT:
-      if (state_.mounted && *key) history_(key, 0, true);
+      if (state_.mounted && *key) history_(key, req.arg, true);
       else error_("No export source");
       break;
     case Op::REBUILD:

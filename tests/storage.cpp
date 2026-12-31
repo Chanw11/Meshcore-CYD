@@ -4,8 +4,43 @@
 
 using namespace esphome::meshcore_storage;
 
+void test_search_and_graph() {
+  Record row{"c:1", "Ada", "Testing 123", "3 hops", "#test", 100, 42, PINNED | MUTED | UNREAD};
+  assert(search_match(row, "tiNg 123") && search_match(row, "adA") && search_match(row, "#TEST"));
+  assert(search_match(row, "") && !search_match(row, "3 hops") && !search_match(row, "1234"));
+  assert(matches(row, 4) && matches(row, 5) && matches(row, 6) && !matches(row, 7));
+  row.flags = 0;
+  assert(!matches(row, 4) && !matches(row, 5) && !matches(row, 6));
+  Frame frame{};
+  row.flags = UNREAD;
+  frame.push(row);
+  row.flags = OUTGOING;
+  frame.push(row);
+  assert(matches(frame.summary(), 4));
+
+  Record batch{};
+  SignalPoint point{};
+  assert(!parse_signal(row, point));
+  strcpy(row.text, "RSSI -112  SNR -5.25  Battery 72%");
+  assert(parse_signal(row, point) && point.rssi == -112 && point.snr == -5.25f && point.ts == 100);
+  assert(add_point(batch, point));
+  strcpy(row.text, "RSSI -92  Battery 99%");
+  assert(parse_signal(row, point) && point.rssi == -92 && point.snr == -100);
+  for (int i = 1; i < 6; ++i) assert(add_point(batch, point));
+  assert(!add_point(batch, point));
+  SignalPoint points[6]{};
+  assert(unpack_points(batch, points) == 6 && points[0].snr == -5.25f && points[5].rssi == -92);
+  batch.id = 100;
+  assert(!unpack_points(batch, points));
+  strcpy(row.text, "RSSI -900");
+  assert(!parse_signal(row, point));
+  strcpy(row.text, "RSSI -70  SNR NaN");
+  assert(parse_signal(row, point) && point.snr == -100);
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
+  test_search_and_graph();
   const char *file = argv[1];  // Use a new file inside a temporary directory.
   Frame frame{};
   assert(Journal::tail(file, frame) == Result::ABSENT);
@@ -50,9 +85,17 @@ int main(int argc, char **argv) {
   int count = 0;
   while (cursor.previous(frame, row.key) == Result::OK) {
     if (frame.control) continue;
-    if (count == 0) assert(frame.row.id == row.id - 1);
+    if (count == 0) {
+      assert(frame.row.id == row.id - 1);
+      cursor.close();
+      Frame next = frame;
+      ++row.id;
+      next.push(row);
+      assert(Journal::append(file, next));
+      assert(cursor.resume(file));
+    }
     ++count;
   }
   assert(count == 80 && cursor.damaged() && frame.row.id == 42);
-  puts("Storage codec, history, duplicate window and interruption checks passed");
+  puts("Storage codec, search, signal batches, history, duplicate window and interruption checks passed");
 }

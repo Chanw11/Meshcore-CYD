@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.9
+
+- Receive companion traffic directly, including channel senders outside the contact list. Mirror existing TCP traffic and run a serialized BLE client while HA is disconnected.
+- Add standalone sends, direct-message ACK tracking, eight-frame offline replay and optional recent Chat imports.
+- Add message search, chat filters, archive browsing by size, signal charts, activity counters, repeater directory refresh and cached route diagrams.
+- Add confirmed name and TX power edits with companion readback. Keep Device Builder installs manual by default.
+
 ## 0.1.0-alpha.8
 
 - Added administrator-initiated Home Assistant installs via the local ESPHome Device Builder app.

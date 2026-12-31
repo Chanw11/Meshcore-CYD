@@ -1,6 +1,7 @@
 """Regression checks for the updater's private-config and Device Builder contracts."""
 
 import asyncio
+import re
 import importlib.util
 from pathlib import Path
 import unittest
@@ -24,7 +25,10 @@ wifi:
   password: !secret wifi_password
   ap:
     password: "private fallback password"
-""" + (ROOT / "device-builder-add-on.yaml").read_text(encoding="utf-8").replace(NEW, OLD)
+""" + re.sub(
+    r"(?m)^(  meshcore_cyd_release: )v\S+$", r"\g<1>" + OLD,
+    (ROOT / "device-builder-add-on.yaml").read_text(encoding="utf-8"),
+)
 CONFIG = CONFIG.replace(f": {OLD}", f": '{OLD}' # pinned release")
 
 

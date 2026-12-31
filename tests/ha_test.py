@@ -88,6 +88,7 @@ class PublicData(unittest.TestCase):
     def test_delivery(self):
         sent = dict(EVENT, outgoing=True, ack_received=False)
         self.assertEqual(model.message(sent, ENTRIES)["status"], "sent")
+        self.assertIn("No ACK heard", model.message(sent, ENTRIES)["info"])
         self.assertEqual(model.message(dict(sent, ack_received=True), ENTRIES)["status"], "ack")
         channel = dict(EVENT, message_type="channel", channel_idx=0, correlation_key="0:1234",
                        rx_log_data=[dict(path="ff", rssi=-80, secret="hidden")])
@@ -100,6 +101,16 @@ class PublicData(unittest.TestCase):
         self.assertTrue(dedup.accept(channel, dict(row, body="Other")))
         failure = dict(message_type="direct", target=f"public key '{KEY}'", reason="rejected")
         self.assertEqual(model.message(failure, ENTRIES, True)["status"], "failed")
+
+    def test_stored_direct_needs_unambiguous_match(self):
+        record = dict(EVENT, text="Test", sender="Alice", outgoing=True, ack_received=True)
+        row = model.stored_message(record, "radio", KEY, ENTRIES)
+        self.assertEqual((row["sender"], row["status"], row["target"]), ("Me", "ack", KEY))
+        self.assertIsNone(model.stored_message(record, "other", KEY, ENTRIES))
+        self.assertIsNone(model.stored_message(record, "radio", KEY, {}))
+        self.assertIsNone(model.stored_message(dict(record, entry_id=None), "radio", KEY, ENTRIES))
+        self.assertIsNone(model.chat_entity("sensor.renamed", KEY))
+        self.assertIsNone(model.chat_entity("sensor.meshcore_abc123_node_status_companion", "c0.trace"))
 
     def test_configuration(self):
         manifest = json.loads((HA / "custom_components/meshcore_cyd/manifest.json").read_text())
@@ -178,6 +189,68 @@ class SyncFlow(unittest.IsolatedAsyncioTestCase):
         await self.sync._request(request)
         self.assertEqual([a for d, a, _ in self.calls if d == "meshcore"], ["send_message"])
         self.assertEqual(self.calls[0][2]["message"], "reboot")
+
+    async def test_unknown_channel_sender_and_duplicate_final(self):
+        self.sync.entries = model.directory([], [CHANNEL, dict(channel_idx=7, channel_name="#test")])
+        for slot, label in ((0, "Public"), (7, "#test")):
+            raw = event("meshcore_raw_event", entry_id="radio", event_type="EventType.CHANNEL_MSG_RECV",
+                        payload=dict(channel_idx=slot, text="Stranger: Hello: world", sender_timestamp=1790000000,
+                                     SNR=2, secret="sensitive"))
+            with patch.object(adapter.asyncio, "sleep", AsyncMock()):
+                await self.sync._event(raw)
+            receipt = model.channel_receipt(raw.data, self.sync.entries)
+            await self.sync._event(event(**dict(receipt, entry_id="radio", timestamp=1790000020)))
+            row = self.calls[-1][2]
+            self.assertEqual((row["name"], row["target"], row["sender"], row["body"]),
+                             (label, f"c{slot}", "Stranger", "Hello: world"))
+        self.assertEqual(len(self.calls), 2)
+        self.assertNotIn("sensitive", str(self.calls))
+
+    async def test_enriched_channel_event_uses_sender_time(self):
+        raw = event("meshcore_raw_event", entry_id="radio", event_type="EventType.CHANNEL_MSG_RECV",
+                    payload=dict(channel_idx=0, text="New: Hello", sender_timestamp=1790000000))
+        async def during_wait(_):
+            final = model.channel_receipt(raw.data, ENTRIES)
+            await self.sync._event(event(**dict(final, entry_id="radio", timestamp=1790000020,
+                                              rx_log_data=[dict(rssi=-77)])))
+        with patch.object(adapter.asyncio, "sleep", during_wait):
+            await self.sync._event(raw)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls[0][2]["stamp"], 1790000000)
+        self.assertIn("RSSI -77", self.calls[0][2]["info"])
+
+    async def test_history_filters_hidden_wrong_entry_and_repeats(self):
+        msg = dict(entry_id="radio", sender="Visitor", text="Hello", timestamp=EVENT["timestamp"],
+                   channel_idx=0, message_type="channel", secret="sensitive")
+        records = [dict(msg, id="1"), dict(msg, entry_id="other", text="another radio"),
+                   dict(msg, channel_idx=1, text="wrong channel"), dict(msg, id="2", text="hidden"),
+                   dict(msg, outgoing=True, text="sent"), dict(msg, timestamp="bad")]
+        store = SimpleNamespace(get_messages=AsyncMock(return_value=records))
+        chat = SimpleNamespace(runtime_data=SimpleNamespace(store=store))
+        self.sync.hass.config_entries = SimpleNamespace(async_entries=lambda _: [chat])
+        spam = SimpleNamespace(applies_to=lambda _: True, async_hidden_ids=AsyncMock(return_value={"2"}))
+        self.sync.hass.data = {"meshcore_chat": {"spam_filter": spam}}
+        for _ in range(2):
+            self.sync.last_request = 0
+            with patch.object(adapter.asyncio, "sleep", AsyncMock()):
+                await self.sync._request(event("esphome.meshcore_cyd", device_id="cyd", op="history", target="c0"))
+        store.get_messages.assert_called_with("binary_sensor.meshcore_abc123_ch_0_messages", limit=8)
+        self.assertEqual([(d["body"], d["status"]) for _, a, d in self.calls if a.endswith("_message")],
+                         [("Hello", "history"), ("sent", "sent")])
+        self.assertFalse(any(domain == "meshcore" for domain, _, _ in self.calls))
+        self.assertNotIn("sensitive", str(self.calls))
+        self.assertFalse(self.sync.unread)
+        self.sync.hass.bus.async_fire.assert_not_called()
+
+    async def test_final_channel_copies_are_not_ack_or_new_message(self):
+        data = dict(EVENT, message_type="channel", channel_idx=0, send_id="abcd", outgoing=True)
+        await self.sync._event(event(**data))
+        for progressive in (True, False):
+            await self.sync._event(event("meshcore_delivery_update", **data, repeater_count=2,
+                                         progressive=progressive))
+        self.assertEqual([action for _, action, _ in self.calls], ["meshcore_cyd_message", "meshcore_cyd_radio"])
+        self.assertEqual(self.sync.rows[0]["status"], "sent")
+        self.assertIn("Copies heard 2", self.calls[-1][2]["info"])
 
     async def test_heartbeat_during_directory_sync(self):
         self.sync.syncing = True

@@ -3,8 +3,9 @@
 #include "esphome/components/ble_client/ble_client.h"
 #include "esphome/components/socket/tcp_listener.h"
 #include "esphome/core/component.h"
+#include "esphome/core/hal.h"
 #include "esphome/core/preferences.h"
-#include "framing.h"
+#include "companion.h"
 
 namespace esphome::meshcore_ble_bridge {
 
@@ -26,6 +27,19 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   bool connecting() const { return handshake_; }
   bool ble_ready() const { return ready_; }
   bool tcp_connected() const { return link_.connected(); }
+  void on_event(Companion::Observer callback) { radio_.observer = std::move(callback); }
+  void can_receive(std::function<bool()> callback) { radio_.can_receive = std::move(callback); }
+  bool local_ready() const { return ready_ && !tcp_connected() && !was_tcp_ && radio_.ready(); }
+  bool local_only() const { return local_only_; }
+  bool set_local_only(bool value);
+  bool send_text(const std::string &target, const std::string &body, uint32_t stamp) {
+    return local_ready() && radio_.send(target, body, stamp, millis());
+  }
+  bool rename(const std::string &name) { return local_ready() && radio_.rename(name); }
+  int power_dbm() const { return radio_.power_dbm(); }
+  int max_dbm() const { return radio_.max_dbm(); }
+  bool set_power(int value) { return local_ready() && radio_.set_power(value); }
+  bool refresh_directory() { return local_ready() && radio_.refresh(); }
   void takeover(int minutes);
   int remaining_seconds() const;
 
@@ -35,11 +49,17 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   void retry_(const char *reason);
   void subscribe_();
   void read_command_();
+  void write_command_(uint8_t *data, size_t len);
+  void notification_(const uint8_t *data, size_t len);
   void send_reply_(const uint8_t *data, size_t len);
 
   socket::TcpListener listener_;
   socket::TcpClientLink link_;
   FrameReader frame_;
+  Companion radio_;
+  uint32_t idle_since_{};
+  uint16_t ha_pending_{};
+  bool local_only_{}, was_tcp_{}, ha_contacts_{};
   PhoneRelease release_;
   ESPPreferenceObject manual_release_;
   uint32_t initial_delay_{3000}, next_delay_{3000};

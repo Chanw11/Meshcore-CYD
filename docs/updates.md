@@ -1,4 +1,8 @@
-# One-click firmware updates from Home Assistant
+# Firmware updates
+
+For the standard Device Builder setup, edit meshcore_cyd_release in your existing CYD YAML and choose **Install → Wirelessly**. An ESPHome HTTP update entity can download a prebuilt image. Building with your own YAML and secrets uses Device Builder.
+
+## Optional Home Assistant updater
 
 Home Assistant checks GitHub for published versions, including alphas. When you press **Install**, it asks the ESPHome Device Builder app to build and wirelessly install the selected version of your existing device YAML. The updater changes only meshcore_cyd_release. Your Wi-Fi settings, generated keys, companion settings and board options stay in your config.
 

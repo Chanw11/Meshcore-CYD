@@ -26,8 +26,11 @@ class Storage : public Component {
   float get_setup_priority() const override { return setup_priority::LATE; }
 
   bool append(const Record &row);
+  bool can_append() const { return requests_ && uxQueueSpacesAvailable(requests_) > 1; }
   bool log_sample(const char *category, const std::string &text, uint32_t ts);
-  bool load(const std::string &key, uint32_t offset = 0, uint8_t filter = 0) { return submit_(Op::LOAD, key, offset, filter); }
+  bool load(const std::string &key, uint32_t offset = 0, uint8_t filter = 0, const std::string &query = {}) {
+    return submit_(Op::LOAD, key, offset, filter, query);
+  }
   bool mark_read(const std::string &key = "") { return submit_(Op::READ, key); }
   bool save_flags(const std::string &key, uint8_t flags) { return submit_(Op::FLAGS, key, flags); }
   bool export_chat(const std::string &key) { return submit_(Op::EXPORT, key); }
@@ -72,7 +75,7 @@ class Storage : public Component {
   uint16_t days_{365}, reserve_{64}, stats_days_{90}, diagnostic_days_{7};
   int clk_{18}, mosi_{23}, miso_{19}, cs_{5};
   std::function<void(const Record &, bool)> callback_;
-  bool submit_(Op op, const std::string &key, uint32_t arg = 0, uint8_t filter = 0);
+  bool submit_(Op op, const std::string &key, uint32_t arg = 0, uint8_t filter = 0, const std::string &query = {});
   void run_();
 
   // Worker-only state. The ESPHome loop only touches snapshots from the queues.
@@ -90,8 +93,10 @@ class Storage : public Component {
   void log_(Record &row);
   void test_();
   void modify_(const Request &req, bool contact);
-  void page_(bool contacts, uint32_t offset, uint8_t filter);
-  void history_(const char *key, uint32_t offset, bool exporting);
+  void page_(bool contacts, uint32_t offset, uint8_t filter, const char *query, bool archive);
+  void history_(const char *key, uint32_t &offset, bool exporting, const char *query = "", uint8_t filter = 0,
+                Record *batch = nullptr);
+  bool serve_writes_(Journal *journal = nullptr, const char *path = nullptr);
   void recount_(bool read_all = false);
   void capacity_();
   bool writable_() const { return state_.mounted && state_.free > reserve_; }

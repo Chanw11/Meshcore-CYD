@@ -2,6 +2,7 @@
 
 from collections import deque
 from datetime import datetime
+from hashlib import sha256
 import re
 import time
 
@@ -76,6 +77,62 @@ def destination(event, entries):
     return ""
 
 
+def channel_receipt(data, entries):
+    """Use decoded queue events only, never promiscuous RX_LOG packet contents."""
+    if data.get("event_type") != "EventType.CHANNEL_MSG_RECV":
+        return None
+    payload = data.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    idx, stamp, text = (payload.get(k) for k in ("channel_idx", "sender_timestamp", "text"))
+    target = channel_key(idx)
+    if (not target or type(stamp) is not int or not 0 < stamp <= 2147483647
+            or not isinstance(text, str) or not text):
+        return None
+    name, sep, body = text.partition(": ")
+    if not sep or not name.strip():
+        name, body = "Unknown", text
+    hops = payload.get("path_len")
+    # MeshCore HA 3.0.11 uses the same key on the final channel event.
+    key = sha256(f"{idx}:{stamp}".encode()).hexdigest()[:16]
+    return dict(message_type="channel", channel_idx=idx, timestamp=stamp, correlation_key=key,
+                channel=entries.get(target, {}).get("name", "Public" if idx == 0 else target),
+                sender_name=name.strip(), message=body.strip(), snr=payload.get("SNR"),
+                hop_count=hops if type(hops) is int and 0 <= hops < 255 else 0)
+
+
+def chat_entity(node_status, target):
+    """Reconstruct the upstream logbook identifier without a free-form entity selector."""
+    match = re.fullmatch(r"sensor[.]meshcore_([0-9a-f]{6})_node_status_\w+", node_status)
+    if not match:
+        return None
+    if CHANNEL.fullmatch(target):
+        suffix = "ch_" + target[1:]
+    elif KEY.fullmatch(target) or PREFIX.fullmatch(target):
+        suffix = target[:6]
+    else:
+        return None
+    return f"binary_sensor.meshcore_{match[1]}_{suffix}_messages"
+
+
+def stored_message(record, entry_id, target, entries):
+    """Project Chat records through the same allowlist and identity checks as live events."""
+    if (not entry_id or record.get("entry_id") != entry_id or record.get("hidden")
+            or not isinstance(record.get("text"), str) or not record["text"]
+            or not record.get("timestamp") or destination(record, entries) != target):
+        return None
+    event = dict(record, sender_name=record.get("sender"), message=record["text"])
+    try:
+        row = message(event, entries)
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+    if not row or not 0 < row["stamp"] <= 2147483647 or not row["body"]:
+        return None
+    if row["status"] == "rx":
+        row["status"] = "history"
+    return row
+
+
 def message(event, entries, failed=False):
     """A single final meshcore_message is canonical, never a progressive send."""
     target = destination(event, entries)
@@ -93,6 +150,15 @@ def message(event, entries, failed=False):
         status = "failed"
     elif outgoing:
         status = "ack" if event.get("ack_received") and event.get("message_type") == "direct" else "sent"
+        if event.get("message_type") == "direct":
+            if event.get("ack_received") is False:
+                info.append("No ACK heard")
+            if type(event.get("attempts")) is int:
+                info.append(f"Attempts {event['attempts']}")
+        elif event.get("repeats_observable") is False:
+            info.append("Repeats not observable")
+        elif type(event.get("repeater_count")) is int:
+            info.append(f"Copies heard {event['repeater_count']}")
     else:
         copies = [c for c in event.get("rx_log_data") or [] if isinstance(c, dict)]
         first = copies[0] if copies else {}

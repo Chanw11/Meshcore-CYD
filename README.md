@@ -5,7 +5,9 @@
 ![ESPHome 2026.12.3](https://img.shields.io/badge/ESPHome-2026.12.3-156a52)
 ![Release alpha](https://img.shields.io/badge/release-alpha-855a24)
 
-The CYD connects to a MeshCore Bluetooth companion radio over BLE and presents one TCP session to the MeshCore Home Assistant integration. Home Assistant owns the radio message queue. A separate encrypted ESPHome API connection mirrors messages and forwards touchscreen requests.
+The CYD receives and sends chats through a MeshCore BLE companion. With the Home Assistant TCP bridge connected it mirrors live traffic. Without a TCP client it reads the companion directly. Your existing ESPHome YAML works in both modes.
+
+**Upgrading from alpha.7 or alpha.8?** Set `meshcore_cyd_release` to `v0.1.0-alpha.9` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
 
 | Terminal | Hardware | Home Assistant |
 | --- | --- | --- |
@@ -20,7 +22,7 @@ For a fresh setup with credentials in the Secrets editor, use the full replaceme
 1. Identify your CYD display preset and back up the current firmware and SD card. The default is ST7789V. Set panel to ESP32-2432S028 for a confirmed ILI9341 board. [Hardware guide](docs/hardware.md)
 2. In ESPHome Device Builder 2026.12.3, open your meshcore-cyd device and replace its entire YAML with the GitHub-backed config. ESPHome fetches the firmware package and all three external components from the pinned tag. [Device Builder YAML](device-builder.yaml)
 3. Before replacing the YAML, save your existing API key as api_key and fallback hotspot password as meshcore_cyd_fallback_password in Device Builder's Secrets editor. Add the companion radio and HA values from the example. Keep your existing Wi-Fi secrets. Keep secrets.yaml private. Restrict TCP port 5000 to the HA host. [Example secrets](secrets.example.yaml)
-4. Validate and compile, then flash the CYD by USB. Install the optional HA adapter separately for live chats and touchscreen sends. [Installation](docs/installation.md) · [HA setup](docs/home_assistant.md)
+4. Validate and compile, then flash the CYD by USB. [Installation](docs/installation.md) · [Optional HA adapter](docs/home_assistant.md)
 
 ## Use it in a browser
 
@@ -28,7 +30,7 @@ Add MeshCore Chat to Home Assistant for a ready-made sidebar with contacts, chan
 
 ## Project status
 
-This is an alpha for hardware evaluation. Both display profiles have compiled. Physical testing of touch, BLE pairing, SD durability and OTA remains pending. The touchscreen can browse cached conversations offline. Live messaging requires Home Assistant. [Validation and known limitations](PROJECT_STATUS.md)
+Alpha hardware evaluation is ongoing. The radio, SD card, touchscreen and OTA still need combined hardware testing. [Known limitations](PROJECT_STATUS.md)
 
 | Resource | What it covers |
 | --- | --- |

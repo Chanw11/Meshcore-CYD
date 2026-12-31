@@ -12,6 +12,12 @@ esphome compile meshcore-cyd.yaml
 
 Host simulations cover TCP framing, MTU and rollover, storage recovery, preferences, deduplication, byte budgets, light timing, HA contracts, event filtering, offline replay and antenna sampling. Mocked services cannot validate a running HA installation.
 
+## Standalone and bridge acceptance
+
+- Verify a new message from an unknown sender appears in Public and in a configured test channel while HA reads the companion queue.
+- Repeat with the TCP client paused. Send a direct message, verify the ACK, then reattach HA and check that the latest eight locally retrieved messages can replay.
+- Reboot and verify SD persistence, search results and graph pagination. Check heap and SD worker stack under concurrent directory refresh and messaging.
+
 ## Physical acceptance — all pending
 
 Record firmware commit, board marking, radio version, HA versions and timestamps for each run. Use expendable media and authorized test recipients.

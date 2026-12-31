@@ -52,6 +52,7 @@ enum Page {
   LOG_STATS,
   LOG_TESTS,
   HARDWARE,
+  SEARCH_EDIT, RESULTS, ARCHIVE_LIST, GRAPH, ACTIVITY, RENAME_EDIT, ROUTE, POWER_EDIT,
   CALIBRATE
 };
 
@@ -78,9 +79,9 @@ class Controller final : public Component, public api::CustomAPIDevice {
     colors_ = {0, ch, fav, mention, dm, 0xff1500};
   }
   void reply(const char *s) { replies_.push_back(s); }
-  void message(const Str &, const Str &, const Str &, const Str &, int, const Str &, const Str &);
+  void message(const Str &, const Str &, const Str &, const Str &, int, const Str &, const Str &, bool wire = false);
   void contact(const Str &, const Str &, const Str &, const Str &);
-  void radio(const Str &, int, int, float, const Str &, const Str &, const Str &);
+  void radio(const Str &, int, int, float, const Str &, const Str &, const Str &, bool wire = false);
   void read_all();
   void test_led() { pulse_.start(DIRECT_MSG, millis(), 400); }
   void loop() override;
@@ -97,6 +98,7 @@ class Controller final : public Component, public api::CustomAPIDevice {
   float value(Setting i) const { return numbers_[i]->state; }
   bool on(Toggle i) const { return toggles_[i]->state; }
   bool online() const { return api::global_api_server->is_connected(true); }
+  bool receiving_() const { return link_->ble_ready() && (link_->tcp_connected() || link_->local_ready()); }
   bool fresh_() const {
     return heartbeat_ && millis() - heartbeat_ < 90000 && online() && link_->tcp_connected();
   }
@@ -127,6 +129,13 @@ class Controller final : public Component, public api::CustomAPIDevice {
   int battery_{-1}, rssi_{}, offset_{}, filter_{}, count_{}, action_{}, confirm_{}, selected_{};
   float snr_{-100};
   Signal signal_;
+  MirrorWindow mirrors_;
+  Activity activity_;
+  Str query_, rename_, prior_name_;
+  Page search_from_{CHATS}, detail_from_{THREAD};
+  int result_page_{}, power_choice_{}, previous_power_{-128};
+  void on_wire_(const meshcore_ble_bridge::RadioEvent &event);
+  void chart_(const int *values, int count, int low, int high, uint32_t color);
   Str test_channel_, node_, info_, status_, draft_, draft_key_, packet_[6];
   std::vector<const char *> replies_;
   Record rows_[4]{}, chat_{}, detail_{};

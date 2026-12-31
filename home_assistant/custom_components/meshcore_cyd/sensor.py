@@ -17,7 +17,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 
-from .model import Dedup, PREFIX, channel_key, command, describe, directory, message, resolve, short
+from .model import (Dedup, PREFIX, channel_key, channel_receipt, chat_entity, command, describe,
+                    directory, message, resolve, short, stored_message)
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
@@ -49,6 +50,9 @@ class Sync(SensorEntity):
         self.requests = deque(maxlen=128)
         self.rows = deque(maxlen=30)
         self.pending = deque(maxlen=30)
+        self.receipts = deque(maxlen=32)
+        self.deliveries = deque(maxlen=30)
+        self.mirrored = deque(maxlen=128)
         self.unread = set()
         self.packets = deque(maxlen=20)
         self.sample = {}
@@ -86,6 +90,7 @@ class Sync(SensorEntity):
     async def async_added_to_hass(self):
         listen = self.hass.bus.async_listen
         for name in ("meshcore_message", "meshcore_message_send_failed", "meshcore_raw_event",
+                     "meshcore_delivery_update",
                      "meshcore_connected", "meshcore_disconnected"):
             self.async_on_remove(listen(name, self._event))
         self.async_on_remove(listen("esphome.meshcore_cyd", self._request))
@@ -140,13 +145,55 @@ class Sync(SensorEntity):
     async def _replay(self):
         # Only mirror events missed while ESPHome was down. Never replay a send request.
         while self.pending and self._online():
-            row = self.pending[0]
+            row, identity = self.pending[0]
             replay = dict(row, status="history") if row["status"] == "rx" else row
             if not await self._cyd("message", replay):
                 return
-            if self.pending and self.pending[0] is row:
+            self.mirrored.append(identity)
+            if self.pending and self.pending[0][0] is row:
                 self.pending.popleft()
             await asyncio.sleep(0.5)
+
+    async def _history(self, target):
+        """A user-initiated read of one conversation. Never send a chat command."""
+        node = self._source("node_status")
+        target = resolve(target, self.entries)
+        entity = chat_entity(self.cfg["node_status"], target)
+        if not node or node.platform != "meshcore" or not node.config_entry_id or not entity:
+            await self._radio("Check HA node ID and conversation")
+            return
+        stores = [getattr(getattr(entry, "runtime_data", None), "store", None)
+                  for entry in self.hass.config_entries.async_entries("meshcore_chat")]
+        if len(stores) != 1 or not callable(getattr(stores[0], "get_messages", None)):
+            await self._radio("MeshCore Chat history unavailable")
+            return
+        epoch = self.epoch
+        # Stay within the journal's ten recent event IDs. Never modify Chat's records.
+        async with asyncio.timeout(10):
+            records = await stores[0].get_messages(entity, limit=8)
+            records = [item for item in records[-8:] if isinstance(item, dict)]
+            spam = self.hass.data.get("meshcore_chat", {}).get("spam_filter")
+            hidden = set()
+            if spam is not None and spam.applies_to(entity):
+                hidden = await spam.async_hidden_ids(entity, records)
+        count = 0
+        for record in records:
+            if not self._online() or epoch != self.epoch:
+                return
+            if record.get("id") in hidden:
+                continue
+            row = stored_message(record, node.config_entry_id, target, self.entries)
+            if not row:
+                continue
+            key = (target, record["timestamp"], row["sender"], row["body"], row["status"])
+            if key in self.mirrored or any(key == pending for _, pending in self.pending):
+                continue
+            if not await self._cyd("message", row):
+                return
+            self.mirrored.append(key)
+            count += 1
+            await asyncio.sleep(0.5)
+        await self._radio(f"HA history: {count} forwarded")
 
     async def _refresh(self):
         if self.syncing:
@@ -262,11 +309,39 @@ class Sync(SensorEntity):
             if self._packet(data):
                 self.async_write_ha_state()
                 await self._radio(packet=True)
+                return
+            receipt = channel_receipt(data, self.entries)
+            if not receipt:
+                return
+            # Let the enriched logbook event win its normal 500 ms collection
+            # window. Missing final events still get an independent display path.
+            self.receipts.append(receipt)
+            await asyncio.sleep(1)
+            if receipt not in self.receipts:
+                return
+            self.receipts.remove(receipt)
+            data = receipt
+        elif event.event_type == "meshcore_delivery_update":
+            if (not data.get("outgoing") or data.get("progressive") or not data.get("send_id")
+                    or data.get("message_type") != "channel"):
+                return
+            update = message(data, self.entries)
+            if not update or not update["info"]:
+                return
+            for send_id, existing in self.deliveries:
+                if (send_id == data["send_id"] and existing["target"] == update["target"]
+                        and existing["body"] == update["body"]):
+                    existing["info"] = update["info"]
+                    await self._radio(short(existing["name"] + " | " + update["info"]))
+                    self.async_write_ha_state()
+                    break
             return
         if event.event_type in ("meshcore_connected", "meshcore_disconnected"):
             self.ready = False
             self.epoch += 1
             self.sample = {}
+            self.receipts.clear()
+            self.deliveries.clear()
             return
         failed = event.event_type == "meshcore_message_send_failed"
         # HA may drain the companion queue before the startup directory sync.
@@ -282,8 +357,25 @@ class Sync(SensorEntity):
             except (HomeAssistantError, TimeoutError):
                 pass
         row = message(data, self.entries, failed)
-        if not row or not self.seen.accept(data, row):
+        if not row or not row["body"]:
             return
+        if event.event_type == "meshcore_message" and row["status"] == "rx":
+            for receipt in self.receipts:
+                if (receipt["correlation_key"] == data.get("correlation_key")
+                        and receipt["channel_idx"] == data.get("channel_idx")
+                        and receipt["sender_name"] == data.get("sender_name")
+                        and receipt["message"] == data.get("message")):
+                    row["stamp"] = receipt["timestamp"]
+                    self.receipts.remove(receipt)
+                    break
+        identity = (row["target"], data.get("timestamp"), row["sender"], row["body"],
+                    "history" if row["status"] == "rx" else row["status"])
+        if not self.seen.accept(data, row):
+            if event.event_type == "meshcore_message":
+                self.mirrored.append(identity)
+            return
+        if data.get("send_id") and row["status"] == "sent":
+            self.deliveries.append((data["send_id"], row))
         self.rows.appendleft(row)
         if row["status"] == "rx":
             self.unread.add(row["target"])
@@ -295,8 +387,12 @@ class Sync(SensorEntity):
                     "direct": direct, "mention": mention, "favorite": favorite,
                     "sender": row["sender"], "target": row["target"]})
         self.async_write_ha_state()
-        if not await self._cyd("message", row) and not failed:
-            self.pending.append(row)
+        if identity in self.mirrored:
+            return
+        if await self._cyd("message", row):
+            self.mirrored.append(identity)
+        elif not failed:
+            self.pending.append((row, identity))
 
     async def _request(self, event):
         tcp = self._source("tcp")
@@ -340,6 +436,13 @@ class Sync(SensorEntity):
             return
         self.busy = True
         try:
+            if op == "history":
+                self.last_request = time.monotonic()
+                try:
+                    await self._history(target)
+                except (AttributeError, KeyError, TypeError, OSError, ValueError, TimeoutError, HomeAssistantError):
+                    await self._radio("MeshCore Chat history unavailable")
+                return
             try:
                 action, args, response = command(op, target, body, self.entries, self.cfg["companion_name"])
             except ValueError as exc:

@@ -34,6 +34,52 @@ inline void copy_text(char (&out)[N], const std::string &s) {
   out[n] = 0;
 }
 
+// Pair one HA mirror with one wire event. A repeated message from the same
+// source is never discarded here. Journal IDs guard exact replays.
+struct MirrorWindow {
+  struct Seen { uint32_t id, at; bool wire; };
+  Seen recent[16]{};
+  unsigned cursor{};
+  bool paired(uint32_t id, uint32_t now, bool wire) {
+    for (auto &e : recent)
+      if (e.id && e.id == id && e.wire != wire && now - e.at < 15000) {
+        e.id = 0;
+        return true;
+      }
+    return false;
+  }
+  void remember(uint32_t id, uint32_t now, bool wire) {
+    recent[cursor++ % 16] = {id, now, wire};
+  }
+};
+
+struct Activity {
+  uint32_t direct{}, channels{}, sent{}, acknowledgements{}, failures{}, last{}, minute_start{};
+  int minute[12]{};
+  void advance(uint32_t now) {
+    unsigned elapsed = (now - minute_start) / 60000;
+    minute_start += elapsed * 60000;
+    for (unsigned i = 0; i < std::min(elapsed, 12u); ++i) {
+      memmove(minute, minute + 1, 11 * sizeof(int));
+      minute[11] = 0;
+    }
+  }
+  void received(uint32_t now, bool dm) {
+    advance(now);
+    ++minute[11];
+    ++(dm ? direct : channels);
+    last = now;
+  }
+};
+
+inline const char *delivery(const std::string &state) {
+  if (state == "delivered" || state == "ack") return "ACK received";
+  if (state == "sent" || state == "accepted") return "Radio accepted";
+  if (state == "submitted") return "Submitted";
+  if (state == "failed") return "Failed";
+  return "Unconfirmed";
+}
+
 enum Alert { NONE, CHANNEL, STAR, MENTION, DIRECT_MSG, FAILURE };
 struct Pulse {
   Alert alert{NONE};

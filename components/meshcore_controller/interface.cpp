@@ -51,14 +51,17 @@ enum Action {
   SCROLL_UP,
   SCROLL_DOWN,
   CAL_START,
+  MODE, RENAME, UNDO_NAME, SYNC_REPEATERS, IMPORT_HISTORY,
+  POWER_UP, POWER_DOWN, APPLY_POWER, RESTORE_POWER,
   ITEM = 100,
   REPLY = 150,
   TAKE = 170
 };
 constexpr int NAV = 50, SWITCH = 110, NUMBER = 130;
+static_assert(RESTORE_POWER < NAV && NAV + CALIBRATE < ITEM);
 const int minutes[] = {5, 15, 30, 60, -1};
 const char *groups[] = {"All", "Favorites", "companion", "repeater", "room", "sensor", "channel", "New"};
-const char *chat_types[] = {"All", "Favorites", "Direct", "Channels"};
+const char *chat_types[] = {"All", "Favorites", "Direct", "Channels", "Unread", "Pinned", "Muted"};
 const char *toggle_names[] = {"Screen",       "Auto brightness", "Message LED", "Persistent unread",
                               "Link warning", "Error alert",     "Wake direct", "Wake mention",
                               "Quiet hours",  "Wake channel"};
@@ -70,7 +73,8 @@ Str stamp(uint32_t ts) {
 }
 Str display_name(const Record &r) { return r.name[0] ? r.name : r.key; }
 Str db(float f) { return std::isfinite(f) ? to_string(int(f)) + " dBm" : "--"; }
-bool paged(Page p) { return p == CHATS || p == CONTACTS || p == THREAD || p == LOG_STATS || p == LOG_TESTS; }
+bool paged(Page p) { return p == CHATS || p == CONTACTS || p == THREAD || p == LOG_STATS || p == LOG_TESTS ||
+                               p == RESULTS || p == ARCHIVE_LIST || p == GRAPH; }
 }  // namespace
 
 void Controller::go_(Page page, int offset) {
@@ -95,7 +99,10 @@ void Controller::refresh_() {
                     : page_ == LOG_STATS ? "statistics"
                     : page_ == LOG_TESTS ? "antenna"
                                          : "";
-  loading_ = sd_->load(key, offset_, filter_);
+  if (page_ == RESULTS) key = search_from_ == THREAD ? chat_.key : "";
+  if (page_ == ARCHIVE_LIST) key = "archive";
+  if (page_ == GRAPH) key = "graph";
+  loading_ = sd_->load(key, offset_, filter_, page_ == RESULTS ? query_ : "");
   if (!loading_) {
     pending_ = true;
     notice_("Archive busy");
@@ -151,6 +158,23 @@ void Controller::row_(const Str &s, int action, uint32_t color) {
   y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
 }
 
+void Controller::chart_(const int *values, int count, int low, int high, uint32_t color) {
+  // Align samples on the right so consecutive pages share a common scale.
+  int width = count == 12 && page_ == ACTIVITY ? 22 : 11;
+  for (int i = 0; i < count; ++i) {
+    const int height = std::clamp((values[i] - low) * 58 / (high - low), 0, 58);
+    auto *bar = lv_obj_create(list_);
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_clickable(bar, false);
+    lv_obj_set_scrollable(bar, false);
+    lv_obj_set_pos(bar, 270 - (count - i) * width, y_ + 60 - height);
+    lv_obj_set_size(bar, width - 2, height + 2);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(height ? color : TILE), 0);
+  }
+  y_ += 68;
+}
+
 void Controller::header_() {
   auto t = clock_->now();
   Str text;
@@ -158,7 +182,7 @@ void Controller::header_() {
   if ((millis() / 5000) % 2 == 0) {
     text = link_->ble_ready() ? "BLE OK" : "BLE off";
     text += wifi_up ? "   WiFi OK" : "   WiFi off";
-    text += fresh_() ? "   HA OK" : "   HA wait";
+    text += fresh_() ? "   HA OK" : link_->tcp_connected() ? "   TCP OK" : link_->local_ready() ? "   Local" : "   Wait";
     text += sd_->mounted() ? "   SD OK" : "   SD off";
   } else {
     char address[64]{};
@@ -205,7 +229,7 @@ void Controller::draw_() {
     button_(root_, 161, 197, 155, 39, "Open chats", NAV + CHATS, GREEN);
     return;
   }
-  if (page_ == COMPOSE || page_ == EDIT_REPLY) {
+  if (page_ == COMPOSE || page_ == EDIT_REPLY || page_ == SEARCH_EDIT || page_ == RENAME_EDIT) {
     compose_();
     return;
   }
@@ -240,17 +264,24 @@ void Controller::draw_() {
   if (paged(page_)) {
     tool(0,
          page_ == THREAD || page_ >= LOG_STATS ? "Back"
-         : page_ == CHATS                      ? "+ Chat"
+         : page_ == CHATS                      ? "Search"
                                                : "Sync",
          page_ == THREAD || page_ >= LOG_STATS ? BACK
-         : page_ == CHATS                      ? NAV + CONTACTS
+         : page_ == CHATS                      ? NAV + SEARCH_EDIT
                                                : REFRESH);
     if (page_ == THREAD)
       tool(1, "Latest", LATEST, GREEN);
     else if (page_ <= CONTACTS)
       tool(1, page_ == CHATS ? chat_types[filter_] : groups[filter_], FILTER, GREEN);
-    tool(2, "Newer", offset_ ? PREV : 0);
-    tool(3, "Older", count_ == 4 ? NEXT : 0);
+    else if (page_ == RESULTS)
+      tool(1, "Search", NAV + SEARCH_EDIT, GREEN);
+    else if (page_ == LOG_STATS)
+      tool(1, "Graph", NAV + GRAPH, GREEN);
+    else if (page_ == GRAPH)
+      tool(1, "Values", NAV + LOG_STATS);
+    const bool indexed = page_ == ARCHIVE_LIST || page_ == RESULTS;
+    tool(2, indexed ? "Prev" : "Newer", offset_ ? PREV : 0);
+    tool(3, indexed ? "Next" : "Older", count_ == 4 ? NEXT : 0);
     lv_obj_set_y(list_, 70);
     lv_obj_set_height(list_, 130);
     if (page_ == THREAD) {
@@ -261,6 +292,29 @@ void Controller::draw_() {
         button_(root_, 160, 162, 155, 37, "Keyboard", NAV + COMPOSE, GREEN);
       }
     }
+    if (page_ == GRAPH && !loading_ && count_) {
+      int rssi[24]{}, snr[24]{};
+      uint32_t first = 0, last = 0;
+      int n = 0;
+      for (int i = 0; i < count_; ++i) {
+        SignalPoint sample[6]{};
+        unsigned size = unpack_points(rows_[i], sample);
+        for (unsigned j = 0; j < size && n < 24; ++j) {
+          if (!n) last = sample[j].ts;
+          first = sample[j].ts;
+          rssi[n] = sample[j].rssi;
+          snr[n++] = int(sample[j].snr);
+        }
+      }
+      std::reverse(rssi, rssi + n);
+      std::reverse(snr, snr + n);
+      row_(stamp(first) + " to " + stamp(last) + "\nRSSI   -140 to -30 dBm");
+      chart_(rssi, n, -140, -30, 0x42D8AC);
+      row_("SNR   -25 to +25 dB");
+      chart_(snr, n, -25, 25, 0x77B9F7);
+      arrows();
+      return;
+    }
     int shown = 0;
     if (!loading_)
       for (int j = 0; j < count_; j++) {
@@ -270,9 +324,13 @@ void Controller::draw_() {
         if (page_ == THREAD) {
           bool out = r.flags & OUTGOING;
           Str s = Str(out ? "You" : r.sender) + "   " + stamp(r.ts);
-          if (out) s += "  " + Str(r.meta).substr(0, Str(r.meta).find(' '));
+          if (out) s += "\n" + Str(delivery(Str(r.meta).substr(0, Str(r.meta).find(' '))));
           button_(list_, out ? 32 : 4, y_, 240, 0, s + "\n" + r.text, ITEM + i, out ? GREEN : TILE);
           y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
+        } else if (page_ == RESULTS) {
+          row_(display_name(r) + "   " + stamp(r.ts) + "\n" + r.sender + ": " + r.text, ITEM + i);
+        } else if (page_ == ARCHIVE_LIST) {
+          row_(display_name(r) + "   " + to_string((r.id + 1023ull) / 1024) + " KiB\n" + r.text, ITEM + i);
         } else if (page_ >= LOG_STATS)
           row_(stamp(r.ts) + "\n" + r.text);
         else {
@@ -290,7 +348,8 @@ void Controller::draw_() {
       row_(loading_         ? "Loading..."
            : filter_        ? "No more matching entries"
            : offset_        ? "End of history"
-           : page_ == CHATS ? "No chats yet. Tap + Chat for contacts."
+           : page_ == RESULTS ? "No matching messages"
+           : page_ == CHATS ? "Waiting for messages. Open People to start a chat."
                             : "No saved records");
     if (page_ == THREAD && shown) {
       lv_obj_update_layout(list_);
@@ -363,7 +422,7 @@ void Controller::draw_() {
            to_string(esp_get_minimum_free_heap_size()) + "\nLargest " +
            to_string(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) + "  Up " +
            to_string(int(in_[3]->state)) + "s");
-      row_("CYD 0.1.0-dev  /  Phone takeover", NAV + PHONE);
+      row_("Phone takeover", NAV + PHONE);
       break;
     }
     case CARD:
@@ -376,29 +435,88 @@ void Controller::draw_() {
       row_("Safe unmount", UNMOUNT);
       row_("Remount", REMOUNT);
       row_("Rebuild index", REBUILD);
-      row_("Export or clear via chat options");
+      row_("Browse chats by size", NAV + ARCHIVE_LIST, GREEN);
       break;
     case MESH:
       row_(to_string(sd_->contacts()) + " cached entries   /   Refresh", REFRESH, GREEN);
+      row_(link_->local_only() ? "Resume HA connection" : "Local mode / pause HA", MODE, GREEN);
       row_("Repeaters", ENTER);
+      row_("Refresh repeater list", SYNC_REPEATERS);
+      row_("Network activity", NAV + ACTIVITY);
       row_("Recent packets", NAV + PACKETS);
       row_("Radio", NAV + RADIO);
-      row_("Advertise locally", ADVERT);
-      row_("Flood advertisement", FLOOD);
+      if (fresh_()) {
+        row_("Advertise locally", ADVERT);
+        row_("Flood advertisement", FLOOD);
+      }
+      break;
+    case POWER_EDIT:
+      row_("TX power  " + to_string(link_->power_dbm()) + " dBm   Max " + to_string(link_->max_dbm()));
+      row_("Proposed  " + to_string(power_choice_) + " dBm", APPLY_POWER, GREEN);
+      row_("Decrease by 1 dB", POWER_DOWN);
+      row_("Increase by 1 dB", POWER_UP);
+      if (previous_power_ >= -9) row_("Restore " + to_string(previous_power_) + " dBm", RESTORE_POWER);
       break;
     case STATS:
     case RADIO:
-      if (page_ == RADIO) row_("Configure using phone takeover", NAV + PHONE, GREEN);
+      if (page_ == RADIO) {
+        if (link_->local_ready() && !node_.empty()) {
+          row_("Rename companion", NAV + RENAME_EDIT, GREEN);
+          if (link_->max_dbm() >= -9 && link_->power_dbm() >= -9)
+            row_("Adjust TX power", NAV + POWER_EDIT);
+          if (!prior_name_.empty()) row_("Restore " + prior_name_, UNDO_NAME);
+        } else row_(link_->local_only() ? "Waiting for companion" : "Local mode / pause HA", MODE);
+        row_("More settings via phone", NAV + PHONE);
+      } else {
+        row_("Network activity", NAV + ACTIVITY, GREEN);
+        row_("RSSI & SNR graphs", NAV + GRAPH);
+      }
       row_((node_.empty() ? "Companion" : node_) + "   " + (battery_ < 0 ? "" : to_string(battery_) + "%") +
            "\n" + (rssi_ ? db(rssi_) : "--") + "    SNR " +
            (snr_ > -100 ? to_string(snr_).substr(0, 5) : "--"));
-      if (!fresh_()) row_("Offline / cached values", 0, RED);
-      row_(info_.empty() ? "Waiting for HA radio data" : info_);
-      row_("Request statistics", UPDATE);
+      if (!receiving_()) row_("Offline / cached values", 0, RED);
+      row_(info_.empty() ? "Waiting for companion data" : info_);
+      if (fresh_()) row_("Request statistics", UPDATE);
       row_("Antenna test", NAV + ANTENNA, GREEN);
       row_("Signal history", NAV + LOG_STATS);
       row_("Recent packets", NAV + PACKETS);
       break;
+    case ACTIVITY: {
+      auto &v = activity_;
+      row_("Received per minute / last 12 min\nNewest on right");
+      chart_(v.minute, 12, 0, std::max(4, *std::max_element(v.minute, v.minute + 12)), 0x42D8AC);
+      row_("Since boot   " + to_string(v.direct) + " direct   " + to_string(v.channels) + " channel\n" +
+           (v.last ? "Last RX " + to_string((millis() - v.last) / 1000) + "s ago" : "Waiting for first message"));
+      row_("Sent / submitted " + to_string(v.sent) + "\nACK " + to_string(v.acknowledgements) +
+           "   Failed " + to_string(v.failures));
+      row_("Unread   " + to_string(sd_->unread_direct()) + " direct   " +
+           to_string(sd_->unread_channel()) + " channel", NAV + CHATS);
+      row_("Recent packets", NAV + PACKETS);
+      break;
+    }
+    case ROUTE: {
+      Str info = chat_.text;
+      auto pos = info.find("Path: ");
+      row_("Outbound route / cached");
+      row_("Your radio", 0, GREEN);
+      if (pos != Str::npos) {
+        Str path = info.substr(pos + 6);
+        size_t start = 0;
+        int hops = 0;
+        while (start < path.size()) {
+          if (++hops > 12) {
+            row_("Remaining hops in profile");
+            break;
+          }
+          auto end = path.find(' ', start);
+          row_(LV_SYMBOL_DOWN "   Hop " + path.substr(start, end - start));
+          if (end == Str::npos) break;
+          start = end + 1;
+        }
+      } else row_(info.empty() ? "No saved path" : info);
+      row_(LV_SYMBOL_DOWN "   " + display_name(chat_), 0, GREEN);
+      break;
+    }
     case PACKETS:
       for (auto &p : packet_)
         if (!p.empty()) row_(p);
@@ -437,6 +555,8 @@ void Controller::draw_() {
       row_("Open conversation", NAV + THREAD, GREEN);
       row_("Favorite / mute / pin", NAV + OPTIONS);
       if (chat_.flags & DIRECT) {
+        row_("View cached route", NAV + ROUTE, GREEN);
+        if (!fresh_()) break;
         row_("Trace route", TRACE);
         row_("Request telemetry", TELEMETRY);
         row_("Discover path", DISCOVER);
@@ -444,10 +564,14 @@ void Controller::draw_() {
       }
       break;
     case DETAIL:
+      if (detail_from_ == RESULTS) row_("Open conversation", NAV + THREAD, GREEN);
       row_(Str(detail_.sender) + "   " + stamp(detail_.ts) + "\n" +
            (detail_.flags & DIRECT ? "Direct" : "Channel") + "   " + detail_.meta + "\n" + detail_.text);
       break;
     case OPTIONS:
+      row_("Search this conversation", NAV + SEARCH_EDIT, GREEN);
+      if (fresh_()) row_("Import recent HA chat", IMPORT_HISTORY);
+      if (link_->tcp_connected() && !fresh_()) row_("Local mode / pause HA", MODE);
       row_(chat_.flags & MUTED ? "Unmute" : "Mute", MUTE);
       row_(chat_.flags & FAVORITE ? "Remove favorite" : "Favorite", STARRED);
       row_(chat_.flags & PINNED ? "Unpin" : "Pin", PIN);
@@ -460,7 +584,11 @@ void Controller::draw_() {
       if (!custom_->state.empty()) row_(custom_->state, REPLY + replies_.size(), GREEN);
       break;
     case CONFIRM:
-      row_(confirm_ == ERASE   ? "Clear local history for " + display_name(chat_) + "?"
+      row_(confirm_ == MODE ? "Pause HA TCP until resumed or restarted? Local mode reads the queue. Only 8 recent offline messages can replay to HA."
+           : confirm_ == APPLY_POWER ? "Change TX power from " + to_string(link_->power_dbm()) +
+             " to " + to_string(power_choice_) + " dBm? Check local limits and antenna gain."
+           : confirm_ == RENAME ? "Rename radio from " + node_ + " to " + rename_ + "?"
+           : confirm_ == ERASE   ? "Clear local history for " + display_name(chat_) + "?"
            : confirm_ == FLOOD ? "Send a flood advertisement?"
                                : "Restart this terminal?");
       row_("Confirm", OK, RED);
@@ -478,7 +606,8 @@ void Controller::compose_() {
     draft_key_ = chat_.key;
   }
   button_(root_, 3, 1, 78, 35, "Cancel", BACK);
-  button_(root_, 240, 1, 77, 35, page_ == EDIT_REPLY ? "Save" : "Send", SUBMIT, GREEN);
+  button_(root_, 240, 1, 77, 35, page_ == SEARCH_EDIT ? "Find" : page_ == RENAME_EDIT ? "Next" :
+          page_ == EDIT_REPLY ? "Save" : "Send", SUBMIT, GREEN);
   counter_ = lv_label_create(root_);
   lv_obj_set_style_text_color(counter_, lv_color_hex(0x71E1AD), 0);
   lv_obj_set_pos(counter_, 90, 10);
@@ -486,8 +615,9 @@ void Controller::compose_() {
   lv_obj_set_pos(editor_, 2, 38);
   lv_obj_set_size(editor_, 316, 59);
   lv_obj_set_style_pad_all(editor_, 4, 0);
-  lv_textarea_set_max_length(editor_, page_ == EDIT_REPLY ? 96 : 160);
-  lv_textarea_set_text(editor_, page_ == EDIT_REPLY ? custom_->state.c_str() : draft_.c_str());
+  lv_textarea_set_max_length(editor_, page_ == SEARCH_EDIT ? 64 : page_ == RENAME_EDIT ? 31 :
+                            page_ == EDIT_REPLY ? 96 : 160);
+  lv_textarea_set_text(editor_, page_ == SEARCH_EDIT ? query_.c_str() : page_ == RENAME_EDIT ? node_.c_str() : page_ == EDIT_REPLY ? custom_->state.c_str() : draft_.c_str());
   lv_obj_add_event_cb(
       editor_, [](lv_event_t *e) { static_cast<Controller *>(lv_event_get_user_data(e))->update_count_(); },
       LV_EVENT_VALUE_CHANGED, this);
@@ -504,7 +634,7 @@ void Controller::compose_() {
 }
 
 void Controller::update_count_() {
-  int limit = page_ == EDIT_REPLY ? 96 : budget(chat_.key, node_);
+  int limit = page_ == SEARCH_EDIT ? 64 : page_ == RENAME_EDIT ? 31 : page_ == EDIT_REPLY ? 96 : budget(chat_.key, node_);
   int left = limit - int(strlen(lv_textarea_get_text(editor_)));
   lv_label_set_text(counter_, limit ? (to_string(left) + " bytes left").c_str() : "Need radio name");
 }
@@ -521,7 +651,7 @@ void Controller::send_(const Str &body) {
     draft_.clear();
     go_(THREAD);
   } else if (counter_)
-    lv_label_set_text(counter_, "Not sent");
+    lv_label_set_text(counter_, link_->tcp_connected() && !fresh_() ? "Use Local mode" : "Not sent / busy");
 }
 
 void Controller::handle_(int a) {
@@ -551,8 +681,21 @@ void Controller::handle_(int a) {
   }
   if (a >= ITEM) {
     if (loading_ || a - ITEM >= count_) return;
-    if (page_ == THREAD) {
+    if (page_ == RESULTS) {
+      if (search_from_ == CHATS) chat_ = rows_[a - ITEM];
+      result_page_ = offset_;
       detail_ = rows_[a - ITEM];
+      detail_from_ = RESULTS;
+      back_ = RESULTS;
+      go_(DETAIL);
+    } else if (page_ == ARCHIVE_LIST) {
+      chat_ = rows_[a - ITEM];
+      result_page_ = offset_;
+      back_ = ARCHIVE_LIST;
+      go_(OPTIONS);
+    } else if (page_ == THREAD) {
+      detail_ = rows_[a - ITEM];
+      detail_from_ = THREAD;
       selected_ = offset_;
       go_(DETAIL);
     } else {
@@ -563,6 +706,11 @@ void Controller::handle_(int a) {
     return;
   }
   if (a >= NAV) {
+    if (a == NAV + SEARCH_EDIT && page_ != RESULTS) {
+      query_.clear();
+      search_from_ = page_ == OPTIONS ? THREAD : CHATS;
+    }
+    if (a == NAV + POWER_EDIT) power_choice_ = link_->power_dbm();
     go_(Page(a - NAV));
     return;
   }
@@ -591,19 +739,40 @@ void Controller::handle_(int a) {
       break;
     case BACK:
       switch (page_) {
+        case SEARCH_EDIT:
+        case RESULTS:
+          if (back_ == RESULTS) back_ = CHATS;
+          go_(search_from_);
+          break;
+        case ARCHIVE_LIST:
+          go_(CARD);
+          break;
+        case POWER_EDIT:
+        case RENAME_EDIT:
+          go_(RADIO);
+          break;
+        case ROUTE:
+          go_(PROFILE);
+          break;
         case COMPOSE:
           draft_ = lv_textarea_get_text(editor_);
           go_(THREAD);
           break;
         case DETAIL:
-          go_(THREAD, selected_);
+          go_(detail_from_, detail_from_ == RESULTS ? result_page_ : selected_);
+          break;
+        case OPTIONS:
+          if (back_ == ARCHIVE_LIST) {
+            go_(ARCHIVE_LIST, result_page_);
+            break;
+          }
+          go_(THREAD);
           break;
         case QUICK:
-        case OPTIONS:
           go_(THREAD);
           break;
         case THREAD:
-          go_(back_);
+          go_(back_, back_ == RESULTS || back_ == ARCHIVE_LIST ? result_page_ : 0);
           break;
         case PROFILE:
           go_(CONTACTS);
@@ -613,36 +782,54 @@ void Controller::handle_(int a) {
           break;
         case ANTENNA:
         case LOG_STATS:
+        case GRAPH:
+        case ACTIVITY:
         case PACKETS:
           go_(STATS);
           break;
         case CONFIRM:
-          go_(confirm_ == ERASE ? OPTIONS : confirm_ == FLOOD ? MESH : SETTINGS);
+          go_(confirm_ == ERASE ? OPTIONS : (confirm_ == RENAME || confirm_ == APPLY_POWER) ? RADIO : confirm_ == MODE || confirm_ == FLOOD ? MESH : SETTINGS);
           break;
         default:
           go_(SETTINGS);
       }
       break;
     case PREV:
-      go_(page_, std::max(0, offset_ - 4));
+      go_(page_, std::max(0, offset_ - (page_ == GRAPH ? 24 : 4)));
       break;
     case NEXT:
-      go_(page_, offset_ + 4);
+      go_(page_, offset_ + (page_ == GRAPH ? 24 : 4));
       break;
     case LATEST:
       go_(THREAD);
       break;
     case FILTER:
-      filter_ = (filter_ + 1) % (page_ == CHATS ? 4 : 8);
+      filter_ = (filter_ + 1) % (page_ == CHATS ? 7 : 8);
       go_(page_);
       break;
+    case SYNC_REPEATERS:
+      request_("refresh");
+      [[fallthrough]];
     case ENTER:
       page_ = CONTACTS;
       filter_ = 3;
       go_(CONTACTS);
       break;
     case SUBMIT:
-      if (page_ == EDIT_REPLY) {
+      if (page_ == SEARCH_EDIT || page_ == RENAME_EDIT) {
+        Str input = lv_textarea_get_text(editor_);
+        if (input.empty() || input.find_first_not_of(" \t\r\n") == Str::npos ||
+            input.find_first_of("\r\n") != Str::npos || input.size() > (page_ == SEARCH_EDIT ? 64 : 31)) {
+          lv_label_set_text(counter_, "Invalid input");
+        } else if (page_ == SEARCH_EDIT) {
+          query_ = input;
+          go_(RESULTS);
+        } else {
+          rename_ = input;
+          confirm_ = RENAME;
+          go_(CONFIRM);
+        }
+      } else if (page_ == EDIT_REPLY) {
         Str s = lv_textarea_get_text(editor_);
         if (s.size() <= 96) {
           custom_->make_call().set_value(s).perform();
@@ -694,6 +881,38 @@ void Controller::handle_(int a) {
     case EXPORT:
       notice_(sd_->export_chat(chat_.key) ? "Export requested" : "Busy");
       break;
+    case POWER_UP:
+    case POWER_DOWN:
+      if (!link_->local_ready() || link_->max_dbm() < -9) {
+        go_(RADIO);
+        break;
+      }
+      power_choice_ = std::clamp(power_choice_ + (a == POWER_UP ? 1 : -1), -9, int(link_->max_dbm()));
+      paint_ = true;
+      break;
+    case RESTORE_POWER:
+      power_choice_ = previous_power_;
+      [[fallthrough]];
+    case APPLY_POWER:
+      confirm_ = APPLY_POWER;
+      go_(CONFIRM);
+      break;
+    case IMPORT_HISTORY:
+      request_("history", chat_.key);
+      go_(THREAD);
+      break;
+    case UNDO_NAME:
+      rename_ = prior_name_;
+      confirm_ = RENAME;
+      go_(CONFIRM);
+      break;
+    case MODE:
+      if (link_->local_only()) {
+        notice_(link_->set_local_only(false) ? "HA access resumed" : "Radio busy");
+        go_(MESH);
+        break;
+      }
+      [[fallthrough]];
     case ERASE:
     case RESTART:
     case FLOOD:
@@ -701,7 +920,23 @@ void Controller::handle_(int a) {
       go_(CONFIRM);
       break;
     case OK:
-      if (confirm_ == ERASE) {
+      if (confirm_ == MODE) {
+        notice_(link_->set_local_only(true) ? "HA paused / starting local" : "Radio busy");
+        go_(MESH);
+      } else if (confirm_ == APPLY_POWER) {
+        int old = link_->power_dbm();
+        if (link_->set_power(power_choice_)) {
+          previous_power_ = old;
+          notice_("Checking new TX power");
+        } else notice_("Radio busy or invalid power");
+        go_(RADIO);
+      } else if (confirm_ == RENAME) {
+        if (link_->rename(rename_)) {
+          prior_name_ = node_;
+          notice_("Checking new radio name");
+        } else notice_("Radio busy or invalid name");
+        go_(RADIO);
+      } else if (confirm_ == ERASE) {
         if (sd_->clear_chat(chat_.key)) go_(CHATS);
       } else if (confirm_ == FLOOD) {
         request_("flood");
