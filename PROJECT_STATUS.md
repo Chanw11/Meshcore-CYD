@@ -15,3 +15,5 @@ The alpha.4 update adds on-screen touch calibration, fixed arrows and a readable
 Alpha.4 linked on the default ST7789 profile with example credentials. ESPHome reported 1,575,765 bytes flash and 70,682 bytes static RAM.
 
 Alpha.5 runs touch calibration on first boot of each firmware image and preserves it across restarts. The first-boot wizard waits for completion and retries invalid tap sequences.
+
+Alpha.7 fixes a second coordinate rotation in the LVGL input path. The calibration map now feeds final screen coordinates directly to the pointer. Host tests verify target and bottom-edge coordinates across all swapped and mirrored combinations. Physical confirmation is pending.

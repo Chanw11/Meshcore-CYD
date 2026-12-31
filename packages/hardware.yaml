@@ -26,7 +26,7 @@ touchscreen:
     update_interval: 50ms
     # Enable only during calibration. Use serial WARN logs even if touch is inverted.
     on_touch:
-      - lambda: id(terminal).touch_sample(touch.x, touch.y, touch.x_raw, touch.y_raw);
+      - lambda: id(terminal).touch_sample(touch.x_raw, touch.y_raw);
       - if:
           condition:
             lambda: return ${calibrate_touch};
@@ -35,16 +35,17 @@ touchscreen:
                 level: WARN
                 format: "XPT2046 raw x=%d y=%d"
                 args: [touch.x_raw, touch.y_raw]
+    on_update:
+      - lambda: |-
+          if (!touches.empty())
+            id(terminal).touch_sample(touches.front().x_raw, touches.front().y_raw);
     on_release:
       - lambda: id(terminal).touch_release();
     calibration:
-      x_min: 250
-      x_max: 3850
-      y_min: 250
-      y_max: 3850
-    transform:
-      swap_xy: true
-      mirror_x: true
+      x_min: 0
+      x_max: 4095
+      y_min: 0
+      y_max: 4095
 
 output:
   - {platform: ledc, id: backlight, pin: 21, frequency: 1000Hz}

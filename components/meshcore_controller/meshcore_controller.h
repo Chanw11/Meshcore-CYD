@@ -12,7 +12,6 @@
 #include "esphome/components/switch/switch.h"
 #include "esphome/components/text/text.h"
 #include "esphome/components/time/real_time_clock.h"
-#include "esphome/components/touchscreen/touchscreen.h"
 #include "esphome/core/preferences.h"
 #include "policy.h"
 
@@ -58,15 +57,16 @@ enum Page {
 
 class Controller final : public Component, public api::CustomAPIDevice {
  public:
-  void touch_sample(int x, int y, int raw_x, int raw_y) {
+  void touch_sample(int raw_x, int raw_y) {
     touch_down_ = true;
-    touch_x_ = x;
-    touch_y_ = y;
+    const auto point = calibration_.to_screen(raw_x, raw_y);
+    touch_x_ = point[0];
+    touch_y_ = point[1];
     raw_x_ = raw_x;
     raw_y_ = raw_y;
   }
   void touch_release();
-  void bind_touch(touchscreen::Touchscreen &, int rotation);
+  void bind_touch(lv_indev_t *, int rotation);
   void start_calibration();
   void startup(int index) { page_ = index == 5 ? HARDWARE : Page(index); }
   void patterns(int direct, int channel, int mention, int favorite, int failed) {
@@ -111,11 +111,10 @@ class Controller final : public Component, public api::CustomAPIDevice {
   int touch_x_{-1}, touch_y_{-1}, raw_x_{}, raw_y_{};
   uint32_t test_rgb_{}, test_at_{};
   lv_obj_t *readout_{};
-  touchscreen::Touchscreen *touch_{};
+  lv_indev_t *touch_input_{};
   ESPPreferenceObject calibration_pref_;
   TouchCalibration calibration_;
   FirmwareId firmware_id_{};
-  void apply_calibration_();
   void finish_calibration_();
   CalibrationSamples calibration_samples_{};
   uint32_t calibration_activity_{};

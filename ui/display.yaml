@@ -1,5 +1,8 @@
 lvgl:
   id: gui
+  touchscreens:
+    - touchscreen_id: panel_touch
+      id: cyd_lv_touch
   rotation: ${rotation}
   buffer_size: 12%
   default_font: montserrat_14

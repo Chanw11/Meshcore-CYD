@@ -42,6 +42,20 @@ int main() {
         assert(fitted.swap == swap && fitted.mirror_x == mirror_x && fitted.mirror_y == mirror_y);
         assert(std::abs(fitted.x_min - 200) <= 2 && std::abs(fitted.x_max - 3800) <= 2);
         assert(std::abs(fitted.y_min - 300) <= 2 && std::abs(fitted.y_max - 3700) <= 2);
+        // Feed the same final display coordinates used by the LVGL pointer callback.
+        for (int i = 0; i < 4; ++i) {
+          const auto mapped = fitted.to_screen(points[i][0], points[i][1]);
+          assert(std::abs(mapped[0] - (i & 1 ? CAL_X1 : CAL_X0)) <= 1);
+          assert(std::abs(mapped[1] - (i & 2 ? CAL_Y1 : CAL_Y0)) <= 1);
+        }
+        auto edge = [&](int x, int y) {
+          std::array<int, 2> raw{};
+          raw[swap] = mirror_x ? 4095 - x : x;
+          raw[1-swap] = mirror_y ? 4095 - y : y;
+          return fitted.to_screen(raw[0], raw[1]);
+        };
+        assert((edge(0,4095) == std::array<int, 2>{0, TOUCH_HEIGHT - 1}));
+        assert((edge(4095,4095) == std::array<int, 2>{TOUCH_WIDTH - 1, TOUCH_HEIGHT - 1}));
         assert(!fitted.valid(270));
         points[3] = points[0];
         assert(!fit_calibration(points, 90, fitted));

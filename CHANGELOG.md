@@ -13,3 +13,4 @@
 - Documented the ready-made MeshCore Chat sidebar and how it shares the Home Assistant bridge.
 - Made touch calibration open automatically once per firmware image, with retries for missed targets.
 - Exposed the firmware release in ESPHome and added an optional Home Assistant update entity for GitHub releases.
+- Fixed rotated touch hit testing by feeding calibrated display coordinates directly to LVGL.

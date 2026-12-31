@@ -3,33 +3,36 @@
 
 namespace esphome::meshcore_controller {
 
-void Controller::bind_touch(touchscreen::Touchscreen &touch, int rotation) {
-  touch_ = &touch;
+void Controller::bind_touch(lv_indev_t *input, int rotation) {
+  if (!input || !root_) return;
+  touch_input_ = input;
+  // Calibration is in panel coordinates. Feed LVGL the final point directly:
+  // the stock ESPHome listener rotates its coordinates from the native display frame.
+  lv_indev_set_driver_data(input, this);
+  lv_indev_set_read_cb(input, [](lv_indev_t *device, lv_indev_data_t *data) {
+    auto *self = static_cast<Controller *>(lv_indev_get_driver_data(device));
+    data->state = self->touch_down_ ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    if (self->touch_down_) {
+      data->point.x = self->touch_x_;
+      data->point.y = self->touch_y_;
+    }
+  });
   calibration_.rotation = rotation;
   const auto *app = esp_app_get_description();
   std::copy_n(app->app_elf_sha256, firmware_id_.size(), firmware_id_.begin());
-  calibration_pref_ = global_preferences->make_preference<SavedCalibration>(0x01e8bf52);
+  calibration_pref_ = global_preferences->make_preference<SavedCalibration>(0x0610e4a7);
   SavedCalibration saved;
   if (calibration_pref_.load(&saved) && saved.touch.valid(rotation)) {
     calibration_ = saved.touch;
-    apply_calibration_();
     if (saved.matches(firmware_id_, rotation)) return;
   }
   calibration_required_ = true;
   start_calibration();
 }
 
-void Controller::apply_calibration_() {
-  touch_->set_swap_xy(calibration_.swap);
-  touch_->set_mirror_x(calibration_.mirror_x);
-  touch_->set_mirror_y(calibration_.mirror_y);
-  touch_->set_calibration(calibration_.x_min, calibration_.x_max, calibration_.y_min, calibration_.y_max);
-}
-
 void Controller::start_calibration() {
-  if (!touch_ || !root_ || page_ == CALIBRATE) return;
+  if (!touch_input_ || !root_ || page_ == CALIBRATE) return;
   toggles_[SCREEN]->turn_on();
-  touch_->set_swap_xy(false);
   calibration_step_ = 0;
   calibration_retry_ = false;
   calibration_activity_ = millis();
@@ -66,7 +69,6 @@ void Controller::finish_calibration_() {
     calibration_required_ = false;
     result = saved ? "Touch calibration saved" : "Calibration applied for this session";
   }
-  apply_calibration_();
   go_(HARDWARE);
   notice_(result);
 }
