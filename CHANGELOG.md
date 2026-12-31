@@ -11,3 +11,4 @@
 - Renamed BLE settings and status entities to use model-neutral companion terminology.
 - Added four-point touch calibration, fixed scroll arrows and alternating connection and IP readouts.
 - Documented the ready-made MeshCore Chat sidebar and how it shares the Home Assistant bridge.
+- Made touch calibration open automatically once per firmware image, with retries for missed targets.

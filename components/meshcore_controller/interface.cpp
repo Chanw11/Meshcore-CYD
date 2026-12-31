@@ -181,8 +181,9 @@ void Controller::draw_() {
     const int x = (calibration_step_ & 1) ? CAL_X1 : CAL_X0;
     const int y = (calibration_step_ & 2) ? CAL_Y1 : CAL_Y0;
     button_(root_, 40, 87, 240, 64,
-            "Touch calibration  " + to_string(calibration_step_ + 1) + "/4\nTap the green + and lift", 0,
-            TILE);
+            (calibration_retry_ ? Str("Try again  ") : Str("Touch calibration  ")) +
+                to_string(calibration_step_ + 1) + "/4\nTap the green + and lift",
+            0, TILE);
     button_(root_, x - 14, y - 14, 28, 28, "+", 0, GREEN);
     return;
   }

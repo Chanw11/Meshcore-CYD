@@ -66,7 +66,7 @@ class Controller final : public Component, public api::CustomAPIDevice {
     raw_y_ = raw_y;
   }
   void touch_release();
-  void bind_touch(touchscreen::Touchscreen &, int rotation, bool calibrate_on_boot);
+  void bind_touch(touchscreen::Touchscreen &, int rotation);
   void start_calibration();
   void startup(int index) { page_ = index == 5 ? HARDWARE : Page(index); }
   void patterns(int direct, int channel, int mention, int favorite, int failed) {
@@ -114,12 +114,13 @@ class Controller final : public Component, public api::CustomAPIDevice {
   touchscreen::Touchscreen *touch_{};
   ESPPreferenceObject calibration_pref_;
   TouchCalibration calibration_;
+  FirmwareId firmware_id_{};
   void apply_calibration_();
   void finish_calibration_();
   CalibrationSamples calibration_samples_{};
   uint32_t calibration_activity_{};
   int calibration_step_{};
-  bool touch_down_{};
+  bool touch_down_{}, calibration_required_{}, calibration_retry_{};
 
   float level_{};
   uint32_t heartbeat_{}, tick_{}, logged_{}, slow_{}, last_input_{}, notice_at_{}, started_{}, last_op_{};

@@ -13,3 +13,5 @@ Phase 12 software validation and packaging. Physical gates in phases 2–4 and 1
 The alpha.4 update adds on-screen touch calibration, fixed arrows and a readable status/IP bar. Host calibration checks cover every combination of swapped and mirrored axes and reject bad tap sequences. The [web UI guide](docs/web-ui.md) uses the upstream MeshCore Chat sidebar on the same TCP connection. Live sidebar validation requires the user's Home Assistant instance.
 
 Alpha.4 linked on the default ST7789 profile with example credentials. ESPHome reported 1,575,765 bytes flash and 70,682 bytes static RAM.
+
+Alpha.5 runs touch calibration on first boot of each firmware image and preserves it across restarts. The first-boot wizard waits for completion and retries invalid tap sequences.

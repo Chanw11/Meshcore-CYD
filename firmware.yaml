@@ -1,7 +1,6 @@
 substitutions:
   panel: ESP32-2432S028-7789
   timezone: UTC
-  touch_calibrate_on_boot: "false"
   calibrate_touch: "false"
   rotation: "90"
 

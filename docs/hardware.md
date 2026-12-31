@@ -16,8 +16,8 @@ Temporarily set calibrate_touch to "true" and rebuild. Tap just inside all four 
 
 ## Calibrate from the touchscreen
 
-Open **Setup → Display & quiet hours → Calibrate touch**. Tap and release each green target. The wizard measures raw coordinates, detects swapped or inverted axes and saves valid calibration in flash. If the taps look invalid or the wizard times out, it restores the previous mapping.
+The calibration screen opens automatically on the first boot of a new firmware image. Tap the center of each of the four green targets and lift your finger after each tap. Invalid taps restart the sequence. The first-boot screen waits for you to finish. After a successful calibration, the CYD opens Hardware check and restores the saved mapping on subsequent restarts.
 
-If the current touch mapping prevents menu navigation, press **Calibrate touch** on the CYD's ESPHome device page in Home Assistant. To start at boot, set touch_calibrate_on_boot to "true" under substitutions in the device YAML and reinstall. Set it back to "false" before your next update so future boots use your saved calibration. Recalibrate if you change the display rotation.
+To repeat it manually, use **Setup → Display & quiet hours → Calibrate touch** or press **Calibrate touch** on the CYD's ESPHome device page in Home Assistant. A manual attempt times out after 45 seconds of inactivity and restores the previous mapping. Reinstalling a byte-identical firmware image with preferences intact keeps the calibration. An erased preference area or a new firmware image opens calibration again.
 
 The up and down arrows scroll within the current list. Chat history still uses **Newer** and **Older** to load separate pages from storage.

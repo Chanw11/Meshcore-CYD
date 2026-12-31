@@ -48,6 +48,19 @@ int main() {
       }
     }
   }
+  FirmwareId first{};
+  first[0] = 1;
+  FirmwareId updated = first;
+  updated[31] = 2;
+  SavedCalibration saved;
+  saved.touch.rotation = 90;
+  assert(!saved.matches(first, 90));
+  saved.firmware = first;
+  assert(saved.matches(first, 90));
+  assert(!saved.matches(updated, 90));
+  assert(!saved.matches(first, 270));
+  saved.touch.x_max = 100;
+  assert(!saved.matches(first, 90));
   Signal s;
   for(int i=0;i<30;i++) s.add(-110+i);
   assert(s.low==-110 && s.high==-81 && s.count==30 && s.samples[5]==-81);

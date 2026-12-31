@@ -285,7 +285,7 @@ void Controller::loop() {
     if (bar_) header_();
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD) paint_ = true;
   }
-  if (page_ == CALIBRATE && !touch_down_ && now - calibration_activity_ > 45000) {
+  if (page_ == CALIBRATE && !calibration_required_ && !touch_down_ && now - calibration_activity_ > 45000) {
     apply_calibration_();
     go_(HARDWARE);
     notice_("Calibration timed out");

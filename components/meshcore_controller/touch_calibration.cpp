@@ -1,17 +1,22 @@
+#include "esp_app_desc.h"
 #include "meshcore_controller.h"
 
 namespace esphome::meshcore_controller {
 
-void Controller::bind_touch(touchscreen::Touchscreen &touch, int rotation, bool calibrate_on_boot) {
+void Controller::bind_touch(touchscreen::Touchscreen &touch, int rotation) {
   touch_ = &touch;
   calibration_.rotation = rotation;
-  calibration_pref_ = global_preferences->make_preference<TouchCalibration>(0x9d012bc3);
-  TouchCalibration saved;
-  if (calibration_pref_.load(&saved) && saved.valid(rotation)) {
-    calibration_ = saved;
+  const auto *app = esp_app_get_description();
+  std::copy_n(app->app_elf_sha256, firmware_id_.size(), firmware_id_.begin());
+  calibration_pref_ = global_preferences->make_preference<SavedCalibration>(0x01e8bf52);
+  SavedCalibration saved;
+  if (calibration_pref_.load(&saved) && saved.touch.valid(rotation)) {
+    calibration_ = saved.touch;
     apply_calibration_();
+    if (saved.matches(firmware_id_, rotation)) return;
   }
-  if (calibrate_on_boot) start_calibration();
+  calibration_required_ = true;
+  start_calibration();
 }
 
 void Controller::apply_calibration_() {
@@ -26,6 +31,7 @@ void Controller::start_calibration() {
   toggles_[SCREEN]->turn_on();
   touch_->set_swap_xy(false);
   calibration_step_ = 0;
+  calibration_retry_ = false;
   calibration_activity_ = millis();
   go_(CALIBRATE);
 }
@@ -45,10 +51,19 @@ void Controller::touch_release() {
 void Controller::finish_calibration_() {
   TouchCalibration next;
   const bool plausible = fit_calibration(calibration_samples_, calibration_.rotation, next);
+  if (!plausible && calibration_required_) {
+    calibration_step_ = 0;
+    calibration_retry_ = true;
+    paint_ = true;
+    return;
+  }
+
   const char *result = "Calibration rejected. Try again.";
   if (plausible) {
     calibration_ = next;
-    bool saved = calibration_pref_.save(&calibration_) && global_preferences->sync();
+    const SavedCalibration record{calibration_, firmware_id_};
+    bool saved = calibration_pref_.save(&record) && global_preferences->sync();
+    calibration_required_ = false;
     result = saved ? "Touch calibration saved" : "Calibration applied for this session";
   }
   apply_calibration_();
