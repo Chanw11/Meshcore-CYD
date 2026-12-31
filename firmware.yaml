@@ -1,9 +1,9 @@
 substitutions:
-  meshcore_cyd_version: "0.1.0-alpha.9"
+  meshcore_cyd_version: "0.1.0-alpha.10"
   panel: ESP32-2432S028-7789
-  timezone: UTC
+  timezone: America/New_York
   calibrate_touch: "false"
-  rotation: "90"
+  rotation: "0"
 
 esphome:
   name: meshcore-cyd

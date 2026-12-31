@@ -1,6 +1,6 @@
 # CYD hardware
 
-Verify PCB and display markings, flash size and wiring before installation. Dual USB alone does not identify the controller. The default assumes classic ESP32, 4 MiB flash, no PSRAM and 320 × 240 landscape. Select ESP32-2432S028-7789 for ST7789V or ESP32-2432S028 for ILI9341. LVGL rotation is 90 or 270. The two 0x1F0000 OTA slots leave 64 KiB for NVS. Changing layout requires a reviewed wired install.
+Verify PCB and display markings, flash size and wiring before installation. Dual USB alone does not identify the controller. The default assumes classic ESP32, 4 MiB flash, no PSRAM and 240 × 320 portrait. Select ESP32-2432S028-7789 for ST7789V or ESP32-2432S028 for ILI9341. Use rotation "0" or "180" for portrait, "90" or "270" for landscape. The two 0x1F0000 OTA slots leave 64 KiB for NVS. Changing layout requires a reviewed wired install.
 
 | Peripheral | Expected pins |
 |---|---|

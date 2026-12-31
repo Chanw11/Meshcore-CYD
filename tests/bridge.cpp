@@ -55,6 +55,14 @@ static void test_radio() {
   assert(radio.busy());
   receive({4, 0, 0, 0, 0});
   assert(radio.ready() && !radio.busy() && !radio.next(now + 200).len);
+  // A one-send handoff must allow submission before the first queue poll.
+  assert(radio.send("c1", "Hello", 0, now));
+  assert(radio.busy());
+  const auto one = expect(3);
+  assert(one.data[2] == 1 && one.len == 12 && !memcmp(one.data + 7, "Hello", 5));
+  receive({0});
+  assert(!radio.busy() && events.back().status == "accepted");
+  assert(!radio.next(now + 200).len);
   space = true;
   expect(10);
   receive({0x88, 244, 150, 20});

@@ -6,7 +6,7 @@ lvgl:
   rotation: ${rotation}
   buffer_size: 12%
   default_font: montserrat_14
-  bg_color: 0x0A1214
+  bg_color: 0x000000
   widgets:
     - label:
         id: startup

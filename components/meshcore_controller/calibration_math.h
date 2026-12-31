@@ -6,8 +6,9 @@
 #include <cstdlib>
 
 namespace esphome::meshcore_controller {
-inline constexpr int CAL_X0 = 24, CAL_X1 = 295, CAL_Y0 = 44, CAL_Y1 = 213;
-inline constexpr int TOUCH_WIDTH = 320, TOUCH_HEIGHT = 240;
+inline constexpr int CAL_X0 = 24, CAL_Y0 = 44;
+inline int screen_width(int angle) { return angle % 180 ? 320 : 240; }
+inline int screen_height(int angle) { return angle % 180 ? 240 : 320; }
 using CalibrationSamples = std::array<std::array<int, 2>, 4>;
 
 struct TouchCalibration {
@@ -23,8 +24,8 @@ struct TouchCalibration {
       const int position = mirror ? range - offset : offset;
       return (position * (pixels - 1) + range / 2) / range;
     };
-    return {map_axis(raw_x, x_min, x_max, TOUCH_WIDTH, mirror_x),
-            map_axis(raw_y, y_min, y_max, TOUCH_HEIGHT, mirror_y)};
+    return {map_axis(raw_x, x_min, x_max, screen_width(rotation), mirror_x),
+            map_axis(raw_y, y_min, y_max, screen_height(rotation), mirror_y)};
   }
 };
 
@@ -62,8 +63,8 @@ inline bool fit_calibration(const CalibrationSamples &p, int rotation, TouchCali
     int last = first + delta * span / (pixel_end - pixel_start);
     return std::array{std::clamp(std::min(first, last), 0, 4095), std::clamp(std::max(first, last), 0, 4095)};
   };
-  auto x_bounds = bounds((p[0][x] + p[2][x]) / 2, dx[x], CAL_X0, CAL_X1, TOUCH_WIDTH - 1);
-  auto y_bounds = bounds((p[0][y] + p[1][y]) / 2, dy[y], CAL_Y0, CAL_Y1, TOUCH_HEIGHT - 1);
+  auto x_bounds = bounds((p[0][x] + p[2][x]) / 2, dx[x], CAL_X0, screen_width(rotation) - 25, screen_width(rotation) - 1);
+  auto y_bounds = bounds((p[0][y] + p[1][y]) / 2, dy[y], CAL_Y0, screen_height(rotation) - 27, screen_height(rotation) - 1);
   next.x_min = x_bounds[0];
   next.x_max = x_bounds[1];
   next.y_min = y_bounds[0];

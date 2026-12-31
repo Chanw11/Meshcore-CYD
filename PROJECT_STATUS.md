@@ -21,3 +21,5 @@ Alpha.7 fixes a second coordinate rotation in the LVGL input path. The calibrati
 Alpha.8 adds the Home Assistant OS updater using local Device Builder ingress and removes pressed colors from scrolling menu rows. The default firmware linked at 1,571,509 bytes flash and 70,802 bytes static RAM. The alternate panel passed code generation. Updater host tests exercise the Device Builder protocol with mocks. An actual Home Assistant install click, build, OTA and device reboot still require a live test.
 
 The SD archive retains messages, preferences, contacts and signal logs. Shared history is limited to observed traffic, eight replay frames and optional per-chat import. No destructive database migration or background deletion.
+
+Alpha.10 defaults to dark portrait and Eastern time. Final ESP32 build used 1,600,329 bytes flash and 74,194 bytes static RAM. Alternate landscape source generation and host tests passed. Physical viewing, calibration, one-send HA handoff and OTA remain pending.

@@ -44,6 +44,4 @@ Expect a hardware check with live touch coordinates, raw ADC readings, free heap
 
 ## Read the status bar
 
-The bar alternates between link status and IP address. Local means standalone messaging, TCP OK means HA controls the radio, and HA OK means the optional adapter is active. SD off means the card is absent, unmounted or unreadable.
-
-Older builds display B for Bluetooth, W for Wi-Fi, H for Home Assistant sync and S for storage. A plus means ready. A minus or exclamation mark means unavailable.
+Tap the clock for the IP address and Bluetooth details. Local means direct BLE messaging. HA indicates a TCP connection. The clock uses Eastern time by default.

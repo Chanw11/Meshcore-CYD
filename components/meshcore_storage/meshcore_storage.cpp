@@ -510,6 +510,19 @@ void Storage::page_(bool contacts, uint32_t offset, uint8_t filter, const char *
         return;
       }
       if (item.unread) item.row.flags |= UNREAD;
+      if (contacts && filter == 6) {
+        // Join the selected channel page to its latest message without
+        // changing the stored contact or opening the conversation.
+        Frame last{};
+        filename(path, cursor.hash, false);
+        item.row.ts = 0;
+        item.row.meta[0] = 0;
+        if (Journal::tail(path, last, item.row.key) == Result::OK) {
+          item.row.ts = last.row.ts;
+          if (last.unread) item.row.flags |= UNREAD;
+          snprintf(item.row.meta, sizeof(item.row.meta), "%u new", unsigned(last.unread));
+        }
+      }
       if (archive) {
         item.row.id = cursor.ts;
         snprintf(item.row.text, sizeof(item.row.text), "%u messages / %u unread", unsigned(item.count),

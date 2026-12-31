@@ -3,9 +3,9 @@
 # For an existing device with generated credentials, use device-builder-add-on.yaml instead.
 # The GitHub package supplies the device, board, Wi-Fi, API and OTA configuration.
 substitutions:
-  meshcore_cyd_release: v0.1.0-alpha.9
+  meshcore_cyd_release: v0.1.0-alpha.10
   panel: ESP32-2432S028-7789
-  timezone: UTC
+  timezone: America/New_York
 
 packages:
   meshcore_cyd:

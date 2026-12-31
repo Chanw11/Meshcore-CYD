@@ -19,7 +19,7 @@ void Controller::bind(bool display_ok, Archive &sd, Bridge &link, time::RealTime
   in_ = inputs;
   numbers_ = settings;
   toggles_ = toggles;
-  link.can_receive([this]() { return sd_ && sd_->can_append(); });
+  link.can_receive([this]() { return page_ != SENDING && sd_ && sd_->can_append(); });
   link.on_event([this](const meshcore_ble_bridge::RadioEvent &e) { on_wire_(e); });
   sd.on_record([this](const Record &r, bool live) { receive_(r, live); });
   if (!display_ok || !lv_display_get_default()) return;
@@ -108,7 +108,7 @@ void Controller::radio(const Str &name, int battery, int rssi, float snr, const 
     if (testing_ && (test_channel_.empty() || test_channel_ == channel)) signal_.add(rssi);
     if (!packet.empty() && clock_) {
       for (int i = 5; i > 0; --i) packet_[i] = std::move(packet_[i - 1]);
-      packet_[0] = clock_->now().strftime("%H:%M:%S") + " " + packet.substr(0, 40) + " " +
+      packet_[0] = clock_->now().strftime("%I:%M:%S %p") + " " + packet.substr(0, 40) + " " +
                    channel.substr(0, 4) + "\nRSSI " + std::to_string(rssi) + " dBm   SNR " +
                    std::to_string(snr).substr(0, 5);
       if (page_ == PACKETS) paint_ = true;
@@ -215,10 +215,10 @@ void Controller::receive_(const Record &r, bool live) {
     if (offset_ || (list_ && lv_obj_get_scroll_bottom(list_) > 10)) {
       ++offset_;
       changed_ = true;
-      notice_("New message - tap Latest");
+      notice_("New message - tap Now");
     } else
       pending_ = true;
-  } else if ((page_ == CHATS && !(r.flags & CONTACT)) || (page_ == CONTACTS && (r.flags & CONTACT))) {
+  } else if ((page_ == CHANNELS && channel_key(r.key)) || (page_ == CHATS && !(r.flags & CONTACT)) || (page_ == CONTACTS && (r.flags & CONTACT))) {
     pending_ = true;
   }
 }
@@ -290,7 +290,7 @@ void Controller::loop() {
   if (!on(SCREEN) && !asleep_) {
     asleep_ = true;
     shield_ = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(shield_, 320, 240);
+    lv_obj_set_size(shield_, width_(), height_());
     lv_obj_set_style_bg_opa(shield_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(shield_, 0, 0);
     lv_obj_set_scrollable(shield_, false);
@@ -318,6 +318,22 @@ void Controller::loop() {
     if (millis() - notice_at_ < 5000 && !status_.empty()) text = status_;
     if (strcmp(text.c_str(), lv_label_get_text(readout_))) lv_label_set_text(readout_, text.c_str());
   }
+  if (resume_tcp_ && link_->set_local_only(false)) resume_tcp_ = false;
+  if (page_ == SENDING && !action_) {
+    if (now - send_start_ > 30000 || !link_->ble_ready()) {
+      resume_tcp_ = true;
+      go_(COMPOSE);
+      send_error_ = "Timed out";
+    } else if (link_->local_ready()) {
+      // Never retry after issuing a send. The bridge holds TCP until the
+      // staged command and its response have finished.
+      bool sent = request_("send", draft_key_, draft_);
+      resume_tcp_ = true;
+      if (sent) draft_.clear();
+      else send_error_ = "Busy / clock";
+      go_(sent ? THREAD : COMPOSE);
+    }
+  }
   if (action_) {
     int a = action_;
     action_ = 0;
@@ -337,7 +353,7 @@ void Controller::loop() {
       mounted_ = sd_->mounted();
       pending_ = true;
     }
-    if (pending_ && !loading_) refresh_();
+    if (pending_ && !loading_ && page_ != COMPOSE && page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
     if (bar_) header_();
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD ||
         page_ == RADIO || page_ == MESH) paint_ = true;

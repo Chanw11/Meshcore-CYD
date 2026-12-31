@@ -7,11 +7,19 @@
 
 The CYD receives and sends chats through a MeshCore BLE companion. With the Home Assistant TCP bridge connected it mirrors live traffic. Without a TCP client it reads the companion directly. Your existing ESPHome YAML works in both modes.
 
-**Upgrading from alpha.7 or alpha.8?** Set `meshcore_cyd_release` to `v0.1.0-alpha.9` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
+**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.10` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
 
 | Terminal | Hardware | Home Assistant |
 | --- | --- | --- |
 | Chats, contacts, quick replies and signal monitoring | LVGL, resistive touch, RGB alerts and a microSD archive | Single-client BLE bridge, encrypted API and OTA, optional dashboard |
+
+## On the touchscreen
+
+- **Chats** shows recent activity and unread markers. Open a thread and tap **Write** or **Quick reply**. **Tools** contains history search, mute and export.
+- **Channels** lists cached companion channels and unread activity. **Find** searches by name and keeps the latest three searches in memory. Tap a result to write directly.
+- **More** opens activity, contacts, radio, signal history and settings.
+
+Portrait and Eastern time are the defaults. Existing overrides under substitutions take precedence. Set timezone to America/New_York for EST/EDT and rotation to "0" for portrait or "90" for landscape. The status bar opens connection details, including the IP address.
 
 ## Quick start
 

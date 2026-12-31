@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.10
+
+- Default to portrait with a black background, dark keyboard, three navigation tabs and orientation-aware calibration.
+- Show 12-hour Eastern time with daylight saving. Keep original message timestamps in storage.
+- Add channel name search, recent searches and unread activity. Offer a one-send HA pause with automatic TCP access restoration and draft recovery.
+
 ## 0.1.0-alpha.9
 
 - Receive companion traffic directly, including channel senders outside the contact list. Mirror existing TCP traffic and run a serialized BLE client while HA is disconnected.

@@ -18,6 +18,10 @@ Host simulations cover TCP framing, MTU and rollover, storage recovery, preferen
 - Repeat with the TCP client paused. Send a direct message, verify the ACK, then reattach HA and check that the latest eight locally retrieved messages can replay.
 - Reboot and verify SD persistence, search results and graph pagination. Check heap and SD worker stack under concurrent directory refresh and messaging.
 
+## Portrait UI
+
+Check four calibration targets, both bottom corners and keyboard input in portrait and landscape. Test a known UTC timestamp in winter and summer against New York time. On a configured test channel, verify the one-send confirmation, cancel, radio busy, acceptance and HA reconnect paths. Confirm that the draft survives cancellation and that each successful submission reaches a second radio exactly once.
+
 ## Physical acceptance — all pending
 
 Record firmware commit, board marking, radio version, HA versions and timestamps for each run. Use expendable media and authorized test recipients.
