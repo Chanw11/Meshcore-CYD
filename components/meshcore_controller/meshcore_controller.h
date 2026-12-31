@@ -159,6 +159,7 @@ class Controller final : public Component, public api::CustomAPIDevice {
   void update_count_();
   void send_(const Str &body);
   void button_(lv_obj_t *, int, int, int, int, const Str &, int, uint32_t = 0x192D30);
+  void message_bubble_(const Record &record, int action);
   void row_(const Str &, int = 0, uint32_t = 0x192D30);
   int y_{};
 };

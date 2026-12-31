@@ -27,3 +27,5 @@ Alpha.10 defaults to dark portrait and Eastern time. Final ESP32 build used 1,60
 Alpha.11 adds queued TCP handoff and persistent dark mode and panel inversion switches. Default build passed with 21% OTA space free. Alternate panel passed code generation. Handoff unit tests passed. Live BLE recovery, panel polarity and OTA need device verification.
 
 Alpha.12 adds menu gesture filtering. Portrait firmware linked at 1,601,817 bytes flash and 74,370 bytes static RAM. Alternate landscape source generation and host tests passed. Physical tap, release and drag checks are pending.
+
+Alpha.13 separates chat captions from message bodies. Portrait firmware linked at 1,613,625 bytes flash and 74,370 bytes static RAM. Landscape generation and host tests passed. Check wrapping and contrast on the physical panel.

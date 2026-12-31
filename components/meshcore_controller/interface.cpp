@@ -172,6 +172,43 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
       LV_EVENT_CLICKED, this);
 }
 
+void Controller::message_bubble_(const Record &record, int action) {
+  const bool outgoing = record.flags & OUTGOING;
+  const int edge = width_() - 46;  // Reserve the scroll controls on the right.
+  const int max_width = edge - 22;
+  const auto align = outgoing ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT;
+  const uint32_t muted = on(DARK_MODE) ? 0xB0BBC7 : 0x425064;
+  const uint32_t accent = on(DARK_MODE) ? 0x72DFBB : 0x00624B;
+
+  // Metadata wraps independently of the bubble, including long radio names.
+  auto caption = [&](const Str &text, uint32_t color) {
+    auto *label = lv_label_create(list_);
+    lv_obj_set_pos(label, 4, y_);
+    lv_obj_set_width(label, edge - 4);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    lv_obj_set_style_text_align(label, align, 0);
+    lv_obj_set_clickable(label, false);
+    lv_label_set_text(label, text.c_str());
+    lv_obj_update_layout(label);
+    y_ += lv_obj_get_height(label) + 3;
+  };
+  caption(Str(outgoing ? "You" : record.sender) + "   " + stamp(record.ts), muted);
+
+  // Size short replies to their text, retaining the existing touch target height.
+  lv_point_t size{};
+  lv_text_get_size(&size, record.text, &lv_font_montserrat_14, 0, 1, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  const int width = std::clamp(int(size.x) + 18, 56, max_width);
+  button_(list_, outgoing ? edge - width : 4, y_, width, 0, record.text, action, outgoing ? GREEN : TILE);
+  y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 3;
+  if (outgoing) {
+    const Str meta = record.meta;
+    const Str state = meta.substr(0, meta.find(' '));
+    caption(delivery(state), state == "failed" ? (on(DARK_MODE) ? 0xFF9696 : 0xA31929) : accent);
+  }
+  y_ += 6;
+}
+
 void Controller::row_(const Str &s, int action, uint32_t color) {
   button_(list_, 3, y_, width_() - 50, 0, s, action, color);
   y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
@@ -369,11 +406,7 @@ void Controller::draw_() {
         auto &r = rows_[i];
         ++shown;
         if (page_ == THREAD) {
-          bool out = r.flags & OUTGOING;
-          Str s = Str(out ? "You" : r.sender) + "   " + stamp(r.ts);
-          if (out) s += "\n" + Str(delivery(Str(r.meta).substr(0, Str(r.meta).find(' '))));
-          button_(list_, out ? 32 : 4, y_, w - 80, 0, s + "\n" + r.text, ITEM + i, out ? GREEN : TILE);
-          y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
+          message_bubble_(r, ITEM + i);
         } else if (page_ == CHANNELS) {
           Str summary = r.ts ? stamp(r.ts) : "No messages yet";
           if (r.flags & UNREAD) summary = Str(r.meta) + "   " + summary.substr(r.ts ? 6 : 0);

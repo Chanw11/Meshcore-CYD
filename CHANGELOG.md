@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.13
+
+- Place sender and local timestamp above the message bubble and delivery status below it. Use 12 px captions and 14 px body text.
+- Size short bubbles to fit their content and wrap longer messages within the conversation pane.
+
 ## 0.1.0-alpha.12
 
 - Cancel menu taps on drag, scroll or retargeting. Ignore release bounce and short pressure dropouts.

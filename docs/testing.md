@@ -18,6 +18,10 @@ Host simulations cover TCP framing, MTU and rollover, storage recovery, preferen
 - Repeat with the TCP client paused. Send a direct message, verify the ACK, then reattach HA and check that the latest eight locally retrieved messages can replay.
 - Reboot and verify SD persistence, search results and graph pagination. Check heap and SD worker stack under concurrent directory refresh and messaging.
 
+## Conversation layout
+
+In portrait and landscape, open a thread with short replies, multiline text, long sender names and a direct ACK. Check that captions wrap outside the bubble, tap a body for details and verify the right-hand scroll controls remain accessible in both themes.
+
 ## Menu gesture checks
 
 In More and a long conversation, start a drag on a button, reverse direction, and release over a different row. Repeat at both scroll limits and with uneven pressure. Verify that only the list moves. Pause briefly and tap a row once. Test both arrow buttons, keyboard entry and all calibration targets separately.

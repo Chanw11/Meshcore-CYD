@@ -5,12 +5,18 @@
 In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.12
+  meshcore_cyd_release: v0.1.0-alpha.13
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Calibrate once on the new build. No HA files or updater are required.
 
+## Read a conversation
+
+The sender and local date and time appear above each message. Received messages align left and your messages align right. Tap the message body for details. Outgoing radio status appears under the bubble. A radio acceptance means the companion accepted the command. A direct-message ACK confirms receipt.
+
 ## Send from a connected terminal
+
+The companion uses one BLE command stream. Many responses carry a status without a request ID. To keep each response with its caller, the CYD sends via HA when the optional adapter is active. With a TCP client and no recent adapter heartbeat, the current firmware pauses TCP for a direct send. BLE normally stays connected. A stalled HA command can trigger a BLE reconnect to clear ambiguous responses.
 
 Open Channels, tap Find, enter the channel name, and choose a result. The list searches saved companion channels. Configure new channel keys on the companion. The three most recent search terms appear as shortcuts until restart.
 
