@@ -5,7 +5,7 @@
 In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.11
+  meshcore_cyd_release: v0.1.0-alpha.12
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Calibrate once on the new build. No HA files or updater are required.

@@ -160,8 +160,14 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
       b,
       [](lv_event_t *e) {
         auto *self = static_cast<Controller *>(lv_event_get_user_data(e));
+        auto *button = lv_event_get_target_obj(e);
+        if (self->list_) {
+          lv_area_t area;
+          lv_obj_get_coords(button, &area);
+          if (!self->tap_.take(area.x1, area.y1, area.x2, area.y2)) return;
+        }
         if (!self->action_ && !self->asleep_)
-          self->action_ = intptr_t(lv_obj_get_user_data(lv_event_get_target_obj(e)));
+          self->action_ = intptr_t(lv_obj_get_user_data(button));
       },
       LV_EVENT_CLICKED, this);
 }
@@ -279,6 +285,10 @@ void Controller::draw_() {
   lv_obj_set_scroll_elastic(list_, false);
   lv_obj_set_scroll_momentum(list_, false);
   lv_obj_set_scroll_dir(list_, LV_DIR_VER);
+  lv_obj_add_event_cb(
+      list_, [](lv_event_t *e) {
+        static_cast<Controller *>(lv_event_get_user_data(e))->tap_.scrolled();
+      }, LV_EVENT_SCROLL_BEGIN, this);
   lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_AUTO);
   y_ = 0;
   auto tool = [&](int slot, const Str &s, int a, uint32_t color = TILE) {

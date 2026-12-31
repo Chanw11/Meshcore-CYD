@@ -354,7 +354,7 @@ void Controller::loop() {
       mounted_ = sd_->mounted();
       pending_ = true;
     }
-    if (pending_ && !loading_ && page_ != COMPOSE && page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
+    if (pending_ && !touch_down_ && !loading_ && page_ != COMPOSE && page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
     if (bar_) header_();
     if (page_ == SENDING) paint_ = true;
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD ||

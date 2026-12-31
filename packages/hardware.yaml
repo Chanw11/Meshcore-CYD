@@ -23,7 +23,8 @@ touchscreen:
     spi_id: touch_spi
     cs_pin: 33
     interrupt_pin: 36
-    update_interval: 50ms
+    update_interval: 25ms
+    touch_timeout: 25ms
     # Enable only during calibration. Use serial WARN logs even if touch is inverted.
     on_touch:
       - lambda: id(terminal).touch_sample(touch.x_raw, touch.y_raw);
@@ -37,7 +38,7 @@ touchscreen:
                 args: [touch.x_raw, touch.y_raw]
     on_update:
       - lambda: |-
-          if (!touches.empty())
+          if (!touches.empty() && !(touches.front().state & esphome::touchscreen::STATE_RELEASING))
             id(terminal).touch_sample(touches.front().x_raw, touches.front().y_raw);
     on_release:
       - lambda: id(terminal).touch_release();

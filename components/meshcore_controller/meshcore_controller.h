@@ -2,6 +2,7 @@
 #include <array>
 
 #include "calibration_math.h"
+#include "tap_guard.h"
 #include "esphome/components/api/custom_api_device.h"
 #include "esphome/components/lvgl/lvgl_esphome.h"
 #include "esphome/components/meshcore_ble_bridge/meshcore_ble_bridge.h"
@@ -63,6 +64,7 @@ class Controller final : public Component, public api::CustomAPIDevice {
     const auto point = calibration_.to_screen(raw_x, raw_y);
     touch_x_ = point[0];
     touch_y_ = point[1];
+    if (list_ || tap_.active()) tap_.sample(touch_x_, touch_y_, millis());
     raw_x_ = raw_x;
     raw_y_ = raw_y;
   }
@@ -115,6 +117,7 @@ class Controller final : public Component, public api::CustomAPIDevice {
   lv_obj_t *readout_{};
   lv_indev_t *touch_input_{};
   ESPPreferenceObject calibration_pref_;
+  TapGuard tap_;
   TouchCalibration calibration_;
   FirmwareId firmware_id_{};
   void finish_calibration_();

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.12
+
+- Cancel menu taps on drag, scroll or retargeting. Ignore release bounce and short pressure dropouts.
+- Defer automatic list refresh during a press. Preserve direct keyboard and calibration input.
+
 ## 0.1.0-alpha.11
 
 - Wait for a TCP command boundary during a one-send pause. Handle partial frames, continuous passive traffic and stale reply counters. Show progress and preserve the draft on timeout.

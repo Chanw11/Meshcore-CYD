@@ -1,0 +1,56 @@
+#pragma once
+#include <cstdint>
+
+namespace esphome::meshcore_controller {
+
+// One continuous menu gesture, including short XPT2046 pressure dropouts.
+// Track maximum excursion so dragging back to the origin cannot re-arm a tap.
+class TapGuard {
+ public:
+  static constexpr int DRAG_PX = 9;
+  static constexpr uint32_t RELEASE_MS = 60, SETTLE_MS = 160, MIN_PRESS_MS = 30;
+
+  void sample(int x, int y, uint32_t now) {
+    if (!active_) {
+      blocked_ = settling_ && now - ended_ < SETTLE_MS;
+      settling_ = false;
+      active_ = true;
+      started_ = now;
+      x_ = x;
+      y_ = y;
+      valid_ = false;
+    }
+    lifting_ = false;
+    int dx = x - x_, dy = y - y_;
+    if (dx * dx + dy * dy >= DRAG_PX * DRAG_PX) blocked_ = true;
+  }
+  void scrolled() {
+    if (active_) blocked_ = true;
+  }
+  void lift(uint32_t now) {
+    if (!active_ || lifting_) return;
+    lifting_ = true;
+    ended_ = now;
+  }
+  // Called by the LVGL pointer reader, so the decision precedes CLICKED.
+  bool pressed(uint32_t now) {
+    if (lifting_ && now - ended_ >= RELEASE_MS) {
+      active_ = lifting_ = false;
+      settling_ = blocked_;
+      valid_ = !blocked_ && ended_ - started_ >= MIN_PRESS_MS;
+    }
+    return active_;
+  }
+  bool active() const { return active_; }
+  bool take(int left, int top, int right, int bottom) {
+    bool accept = valid_ && x_ >= left && x_ <= right && y_ >= top && y_ <= bottom;
+    valid_ = false;
+    return accept;
+  }
+
+ private:
+  int x_{}, y_{};
+  uint32_t started_{}, ended_{};
+  bool blocked_{}, active_{}, lifting_{}, settling_{}, valid_{};
+};
+}  // namespace esphome::meshcore_controller

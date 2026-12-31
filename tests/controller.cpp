@@ -1,9 +1,70 @@
 #include "../components/meshcore_controller/calibration_math.h"
 #include "../components/meshcore_controller/policy.h"
+#include "../components/meshcore_controller/tap_guard.h"
 #include <cassert>
 using namespace esphome::meshcore_controller;
 
+static void test_menu_gestures() {
+  TapGuard guard;
+  auto click = [&]() { return guard.take(10, 20, 180, 62); };
+  auto release = [&](uint32_t at) {
+    guard.lift(at);
+    assert(guard.pressed(at + 59));
+    assert(!guard.pressed(at + 60));
+  };
+
+  // Small resistive jitter is a valid tap, once, on the original target.
+  guard.sample(45, 32, 0);
+  guard.sample(49, 29, 50);
+  release(75);
+  assert(click() && !click());
+  guard.sample(45, 32, 200);
+  release(220);
+  assert(!click());
+
+  // Drag out and back. A lift bounce on a new row must also be suppressed.
+  guard.sample(45, 32, 300);
+  guard.sample(45, 85, 340);
+  guard.sample(45, 33, 385);
+  release(420);
+  assert(!click());
+  guard.sample(45, 32, 510);
+  release(570);
+  assert(!click());
+
+  // Pressure drops for 40 ms during a swipe. Treat it as one gesture.
+  guard.sample(45, 32, 850);
+  guard.lift(900);
+  assert(guard.pressed(930));
+  guard.sample(45, 41, 940);
+  release(990);
+  assert(!click());
+  guard.sample(45, 32, 1300);
+  guard.scrolled();
+  release(1400);
+  assert(!click());
+
+  // A short sideways slip between buttons cannot activate either by retargeting.
+  guard.sample(9, 32, 1700);
+  guard.sample(12, 32, 1740);
+  release(1790);
+  assert(!click());
+  guard.sample(45, 32, 2000);
+  guard.sample(55, 32, 2060);
+  release(2100);
+  assert(!click());
+
+  // A deliberate tap works after settling, including millis() rollover.
+  guard.sample(45, 32, 2400);
+  release(2460);
+  assert(click());
+  guard.sample(45, 32, 0xffffffc0u);
+  release(0xfffffff8u);
+  assert(click());
+}
+
 int main() {
+  test_menu_gestures();
   assert(budget("c0", "A\xc3\xa9") == 155);
   assert(!budget("c0", ""));
   assert(budget(std::string(64,'c'), "") == 160);

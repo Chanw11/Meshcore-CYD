@@ -18,6 +18,10 @@ Host simulations cover TCP framing, MTU and rollover, storage recovery, preferen
 - Repeat with the TCP client paused. Send a direct message, verify the ACK, then reattach HA and check that the latest eight locally retrieved messages can replay.
 - Reboot and verify SD persistence, search results and graph pagination. Check heap and SD worker stack under concurrent directory refresh and messaging.
 
+## Menu gesture checks
+
+In More and a long conversation, start a drag on a button, reverse direction, and release over a different row. Repeat at both scroll limits and with uneven pressure. Verify that only the list moves. Pause briefly and tap a row once. Test both arrow buttons, keyboard entry and all calibration targets separately.
+
 ## Handoff and panel checks
 
 Test a continuous stream of passive BLE packets while requesting Pause HA & send. Verify pending HA responses finish before the switch. Confirm that timeout returns the draft without sending, and verify reconnect after one accepted submission. Check both color controls across power cycles and test the keyboard on each panel type.

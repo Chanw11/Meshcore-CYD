@@ -2,7 +2,7 @@
 # Keep your existing API key, Wi-Fi settings, and fallback hotspot password.
 
 substitutions:
-  meshcore_cyd_release: v0.1.0-alpha.11
+  meshcore_cyd_release: v0.1.0-alpha.12
 
 packages:
   meshcore_cyd:
