@@ -1,0 +1,8 @@
+{
+  "domain": "meshcore_cyd",
+  "name": "MeshCore CYD Sync",
+  "codeowners": [],
+  "documentation": "https://github.com/Chanw11/Meshcore-CYD/blob/main/docs/home_assistant.md",
+  "iot_class": "local_push",
+  "version": "0.1.0"
+}

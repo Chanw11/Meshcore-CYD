@@ -1,0 +1,46 @@
+# Replace the example companion ID and advertised name before installing.
+sensor:
+  - platform: meshcore_cyd
+    node_status: sensor.meshcore_abc123_node_status_t096
+    companion_name: "T096"
+    tcp: binary_sensor.meshcore_cyd_t096_tcp
+    favorites: []  # Optional full lowercase public keys for iPhone priority labels
+
+script:
+  meshcore_cyd_send:
+    alias: Send current MeshCore draft
+    mode: single
+    sequence:
+      - condition: state
+        entity_id: sensor.meshcore_cyd_sync
+        state: Online
+      - condition: template
+        value_template: "{{ config_entry_id('sensor.meshcore_abc123_node_status_t096') is not none }}"
+      - action: meshcore.send_ui_message
+        data:
+          entry_id: "{{ config_entry_id('sensor.meshcore_abc123_node_status_t096') }}"
+        response_variable: result
+      - if: "{{ result is mapping and result.get('error') }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: MeshCore send issue
+              message: "Check the selected recipient, message length and traffic budget before retrying."
+
+  meshcore_cyd_read:
+    alias: Mark selected conversation read
+    mode: single
+    sequence:
+      - variables:
+          conversation: >-
+            {% if is_state('select.meshcore_recipient_type', 'Channel') %}
+              {% set idx = state_attr('select.meshcore_channel', 'channel_idx') %}
+              {{ 'c' ~ idx if idx is number else '' }}
+            {% elif is_state('select.meshcore_recipient_type', 'Contact') %}
+              {{ state_attr('select.meshcore_contact', 'public_key') or '' }}
+            {% endif %}
+      - condition: template
+        value_template: "{{ conversation | length > 0 }}"
+      - action: esphome.meshcore_cyd_mark_read
+        data:
+          target: "{{ conversation }}"

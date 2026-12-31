@@ -1,0 +1,61 @@
+spi:
+  - id: screen_spi
+    interface: spi2
+    clk_pin: 14
+    mosi_pin: 13
+  - id: touch_spi
+    interface: software
+    clk_pin: 25
+    mosi_pin: 32
+    miso_pin: 39
+
+display:
+  - platform: mipi_spi
+    id: panel_display
+    model: ${panel}
+    spi_id: screen_spi
+    auto_clear_enabled: false
+    update_interval: never
+
+touchscreen:
+  - platform: xpt2046
+    id: panel_touch
+    spi_id: touch_spi
+    cs_pin: 33
+    interrupt_pin: 36
+    update_interval: 50ms
+    # Enable only during calibration. Use serial WARN logs even if touch is inverted.
+    on_touch:
+      - lambda: id(terminal).touch_sample(touch.x, touch.y, touch.x_raw, touch.y_raw);
+      - if:
+          condition:
+            lambda: return ${calibrate_touch};
+          then:
+            - logger.log:
+                level: WARN
+                format: "XPT2046 raw x=%d y=%d"
+                args: [touch.x_raw, touch.y_raw]
+    calibration:
+      x_min: 250
+      x_max: 3850
+      y_min: 250
+      y_max: 3850
+    transform:
+      swap_xy: true
+      mirror_x: true
+
+output:
+  - {platform: ledc, id: backlight, pin: 21, frequency: 1000Hz}
+  - {platform: ledc, id: red_pwm, pin: 4, inverted: true}
+  - {platform: ledc, id: green_pwm, pin: 16, inverted: true}
+  - {platform: ledc, id: blue_pwm, pin: 17, inverted: true}
+
+sensor:
+  - platform: adc
+    pin: 34
+    id: ambient
+    name: Ambient light voltage
+    attenuation: auto
+    update_interval: 2s
+    filters:
+      - exponential_moving_average: {alpha: 0.2, send_every: 1}

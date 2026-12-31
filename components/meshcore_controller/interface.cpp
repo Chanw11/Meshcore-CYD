@@ -1,0 +1,714 @@
+#include "esp_heap_caps.h"
+#include "esphome/components/network/util.h"
+#include "esphome/components/wifi/wifi_component.h"
+#include "esphome/core/application.h"
+#include "meshcore_controller.h"
+
+namespace esphome::meshcore_controller {
+using namespace meshcore_storage;
+using std::to_string;
+
+namespace {
+constexpr uint32_t TILE = 0x17292C, GREEN = 0x145A43, RED = 0x792B32;
+enum Action {
+  BACK = 1,
+  PREV,
+  NEXT,
+  FILTER,
+  LATEST,
+  ENTER,
+  SUBMIT,
+  REFRESH,
+  ADVERT,
+  FLOOD,
+  TRACE,
+  TELEMETRY,
+  DISCOVER,
+  STATUS,
+  READ_ALL,
+  UPDATE,
+  TEST,
+  REMOUNT,
+  UNMOUNT,
+  REBUILD,
+  EXPORT,
+  ERASE,
+  RESTART,
+  RUN,
+  RESET,
+  OK,
+  MUTE,
+  STARRED,
+  PIN,
+  UNLOCK,
+  RECONNECT,
+  CHANNEL_TEST,
+  ALL_TEST,
+  CHECK_RED,
+  CHECK_GREEN,
+  CHECK_BLUE,
+  CHECK_SD,
+  ITEM = 100,
+  REPLY = 150,
+  TAKE = 170
+};
+constexpr int NAV = 50, SWITCH = 110, NUMBER = 130;
+const int minutes[] = {5, 15, 30, 60, -1};
+const char *groups[] = {"All", "Favorites", "companion", "repeater", "room", "sensor", "channel", "New"};
+const char *chat_types[] = {"All", "Favorites", "Direct", "Channels"};
+const char *toggle_names[] = {"Screen",       "Auto brightness", "Message LED", "Persistent unread",
+                              "Link warning", "Error alert",     "Wake direct", "Wake mention",
+                              "Quiet hours",  "Wake channel"};
+const char *number_names[] = {"Brightness", "Timeout (s)", "LED brightness", "Night brightness", "Minimum",
+                              "Maximum",    "Quiet start", "Quiet end",      "Pulse (ms)"};
+Str stamp(uint32_t ts) {
+  if (!ts) return "--:--";
+  return ESPTime::from_epoch_local(ts).strftime("%m/%d %H:%M");
+}
+Str display_name(const Record &r) { return r.name[0] ? r.name : r.key; }
+Str db(float f) { return std::isfinite(f) ? to_string(int(f)) + " dBm" : "--"; }
+bool paged(Page p) { return p == CHATS || p == CONTACTS || p == THREAD || p == LOG_STATS || p == LOG_TESTS; }
+}  // namespace
+
+void Controller::go_(Page page, int offset) {
+  if (page_ != page) {
+    filter_ = 0;
+    list_ = nullptr;
+  }
+  page_ = page;
+  offset_ = offset;
+  changed_ = false;
+  refresh_();
+}
+
+void Controller::refresh_() {
+  pending_ = false;
+  paint_ = true;
+  reload_ = loading_;
+  if (loading_ || !paged(page_)) return;
+  count_ = 0;
+  const char *key = page_ == THREAD      ? chat_.key
+                    : page_ == CONTACTS  ? "contacts"
+                    : page_ == LOG_STATS ? "statistics"
+                    : page_ == LOG_TESTS ? "antenna"
+                                         : "";
+  loading_ = sd_->load(key, offset_, filter_);
+  if (!loading_) {
+    pending_ = true;
+    notice_("Archive busy");
+  }
+}
+
+void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str &label, int action,
+                         uint32_t fill) {
+  auto *b = lv_button_create(parent);
+  lv_obj_remove_style_all(b);
+  lv_obj_set_pos(b, x, y);
+  lv_obj_set_size(b, w, h);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(fill), 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x23855F), LV_STATE_PRESSED);
+  lv_obj_set_style_radius(b, 8, 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(0xEFFAF4), 0);
+  lv_obj_set_scrollable(b, false);
+  auto *l = lv_label_create(b);
+  lv_label_set_text(l, label.c_str());
+  lv_obj_set_width(l, w - 10);
+  lv_obj_set_style_text_align(l, w < 200 ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+  lv_obj_set_style_text_line_space(l, 1, 0);
+  if (h) {
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(l, h > 40 ? 36 : 18);
+  } else {
+    lv_obj_update_layout(l);
+    h = std::max(38, int(lv_obj_get_height(l)) + 12);
+    lv_obj_set_height(b, h);
+    lv_obj_update_layout(b);
+  }
+  lv_obj_center(l);
+  if (action == NAV + NETWORK && parent == root_) bar_ = l;
+  if (!action) {
+    lv_obj_set_clickable(b, false);
+    return;
+  }
+  lv_obj_set_user_data(b, reinterpret_cast<void *>(intptr_t(action)));
+  lv_obj_add_event_cb(
+      b,
+      [](lv_event_t *e) {
+        auto *self = static_cast<Controller *>(lv_event_get_user_data(e));
+        if (!self->action_ && !self->asleep_)
+          self->action_ = intptr_t(lv_obj_get_user_data(lv_event_get_target_obj(e)));
+      },
+      LV_EVENT_CLICKED, this);
+}
+
+void Controller::row_(const Str &s, int action, uint32_t color) {
+  button_(list_, 3, y_, 310, 0, s, action, color);
+  y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
+}
+
+void Controller::header_() {
+  auto t = clock_->now();
+  Str text = t.is_valid() ? t.strftime("%H:%M") : "--:--";
+  text += "  " + (node_.empty() ? "T096" : node_.substr(0, 9));
+  text += link_->ble_ready() ? "  B+" : "  B-";
+  text += wifi::global_wifi_component->is_connected() ? " W+" : " W-";
+  text += fresh_() ? " H+" : " H-";
+  text += sd_->mounted() ? " S+" : " S!";
+  if (battery_ >= 0) text += " " + to_string(battery_) + "%";
+  text += "  " + to_string(sd_->unread_direct() + sd_->unread_channel());
+  if (!status_.empty() && millis() - notice_at_ < 3200)
+    text = status_;
+  else if (changed_)
+    text = "New message   /   Tap Latest";
+  lv_label_set_text(bar_, text.c_str());
+}
+
+void Controller::draw_() {
+  int scroll = list_ && !paged(page_) ? lv_obj_get_scroll_y(list_) : 0;
+  lv_obj_clean(root_);
+  list_ = bar_ = editor_ = counter_ = readout_ = nullptr;
+  if (page_ == HARDWARE) {
+    button_(root_, 4, 3, 312, 35, "MeshCore  /  CYD hardware check", 0, GREEN);
+    readout_ = lv_label_create(root_);
+    lv_obj_set_pos(readout_, 10, 46);
+    lv_obj_set_width(readout_, 304);
+    lv_obj_set_style_text_line_space(readout_, 4, 0);
+    lv_obj_set_style_text_color(readout_, lv_color_hex(0xD1F2EB), 0);
+    lv_label_set_text(readout_, "Reading sensors...");
+    button_(root_, 4, 111, 101, 38, "Red", CHECK_RED, 0xB02139);
+    button_(root_, 109, 111, 101, 38, "Green", CHECK_GREEN, 0x008A44);
+    button_(root_, 214, 111, 102, 38, "Blue", CHECK_BLUE, 0x155ECB);
+    button_(root_, 4, 154, 153, 38, "SD write test", CHECK_SD);
+    button_(root_, 161, 154, 155, 38, "Keyboard", NAV + EDIT_REPLY);
+    button_(root_, 4, 197, 153, 39, "Settings", NAV + SETTINGS);
+    button_(root_, 161, 197, 155, 39, "Open chats", NAV + CHATS, GREEN);
+    return;
+  }
+  if (page_ == COMPOSE || page_ == EDIT_REPLY) {
+    compose_();
+    return;
+  }
+  if (page_ == LOCKED) {
+    button_(root_, 60, 95, 200, 56, "Unlock terminal", UNLOCK, GREEN);
+    return;
+  }
+  button_(root_, 0, 0, 320, 29, "", NAV + NETWORK, 0x12362E);
+  header_();
+  const char *tabs[] = {"Chats", "People", "Mesh", "Stats", "Setup"};
+  for (int i = 0; i < 5; i++)
+    button_(root_, i * 64, 202, 62, 38, tabs[i], NAV + i, page_ == i ? GREEN : TILE);
+  list_ = lv_obj_create(root_);
+  lv_obj_remove_style_all(list_);
+  lv_obj_set_pos(list_, 0, 31);
+  lv_obj_set_size(list_, 320, 169);
+  lv_obj_set_scroll_dir(list_, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_AUTO);
+  y_ = 0;
+  auto tool = [&](int slot, const Str &s, int a, uint32_t color = TILE) {
+    button_(root_, slot * 79 + 3, 31, 76, 35, s, a, color);
+  };
+  if (paged(page_)) {
+    tool(0,
+         page_ == THREAD || page_ >= LOG_STATS ? "Back"
+         : page_ == CHATS                      ? "+ Chat"
+                                               : "Sync",
+         page_ == THREAD || page_ >= LOG_STATS ? BACK
+         : page_ == CHATS                      ? NAV + CONTACTS
+                                               : REFRESH);
+    if (page_ == THREAD)
+      tool(1, "Latest", LATEST, GREEN);
+    else if (page_ <= CONTACTS)
+      tool(1, page_ == CHATS ? chat_types[filter_] : groups[filter_], FILTER, GREEN);
+    tool(2, "Newer", offset_ ? PREV : 0);
+    tool(3, "Older", count_ == 4 ? NEXT : 0);
+    lv_obj_set_y(list_, 70);
+    lv_obj_set_height(list_, 130);
+    if (page_ == THREAD) {
+      row_(display_name(chat_) + "  /  Options", NAV + OPTIONS, GREEN);
+      if (!offset_) {
+        lv_obj_set_height(list_, 89);
+        button_(root_, 3, 162, 153, 37, "Quick reply", NAV + QUICK);
+        button_(root_, 160, 162, 155, 37, "Keyboard", NAV + COMPOSE, GREEN);
+      }
+    }
+    int shown = 0;
+    if (!loading_)
+      for (int j = 0; j < count_; j++) {
+        int i = page_ == THREAD ? count_ - j - 1 : j;
+        auto &r = rows_[i];
+        ++shown;
+        if (page_ == THREAD) {
+          bool out = r.flags & OUTGOING;
+          Str s = Str(out ? "You" : r.sender) + "   " + stamp(r.ts);
+          if (out) s += "  " + Str(r.meta).substr(0, Str(r.meta).find(' '));
+          button_(list_, out ? 48 : 4, y_, 264, 0, s + "\n" + r.text, ITEM + i, out ? GREEN : TILE);
+          y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
+        } else if (page_ >= LOG_STATS)
+          row_(stamp(r.ts) + "\n" + r.text);
+        else {
+          Str s = r.flags & UNREAD ? "NEW  " : "";
+          if (r.flags & PINNED) s += "^ ";
+          if (r.flags & FAVORITE) s += "* ";
+          if (r.flags & MUTED) s += "[M] ";
+          s += display_name(r) + "  " + (page_ == CHATS ? stamp(r.ts) : Str(r.sender));
+          if (page_ == CHATS) s += "\n" + Str(r.sender) + ": " + r.text;
+          button_(list_, 3, y_, 310, 46, s, ITEM + i, r.flags & UNREAD ? GREEN : TILE);
+          y_ += 50;
+        }
+      }
+    if (!shown)
+      row_(loading_         ? "Loading..."
+           : filter_        ? "No more matching entries"
+           : offset_        ? "End of history"
+           : page_ == CHATS ? "No chats yet. Tap + Chat for contacts."
+                            : "No saved records");
+    if (page_ == THREAD && shown) {
+      lv_obj_update_layout(list_);
+      lv_obj_scroll_to_y(list_, lv_obj_get_scroll_bottom(list_), LV_ANIM_OFF);
+    }
+    return;
+  }
+  if (page_ > SETTINGS) row_("Back", BACK);
+  auto toggle = [&](Toggle t) {
+    row_(Str(toggle_names[t]) + (on(t) ? "    ON" : "    OFF"), SWITCH + t, on(t) ? GREEN : TILE);
+  };
+  auto number = [&](Setting n) {
+    row_(Str(number_names[n]) + "    " + to_string(int(value(n))) + "    +", NUMBER + n);
+  };
+  switch (page_) {
+    case SETTINGS:
+      row_("Hardware check", NAV + HARDWARE, GREEN);
+      row_("Display & quiet hours", NAV + DISPLAY);
+      row_("Message lights", NAV + LIGHTS);
+      row_("SD archive", NAV + CARD);
+      row_("Phone takeover", NAV + PHONE);
+      row_("Connections", NAV + NETWORK);
+      row_("Radio information", NAV + RADIO);
+      row_("Custom quick reply", NAV + EDIT_REPLY);
+      row_("Mark all as read", READ_ALL);
+      row_("Lock screen", NAV + LOCKED);
+      row_("Restart terminal", RESTART, RED);
+      break;
+    case DISPLAY:
+      toggle(AUTO_LIGHT);
+      number(BRIGHT);
+      number(MINIMUM);
+      number(MAXIMUM);
+      number(TIMEOUT_S);
+      toggle(QUIET);
+      number(START_HOUR);
+      number(END_HOUR);
+      number(NIGHT);
+      toggle(WAKE_DM);
+      toggle(WAKE_CH);
+      toggle(WAKE_MENTION);
+      toggle(SCREEN);
+      break;
+    case LIGHTS:
+      row_("Test purple pulse", TEST, GREEN);
+      toggle(LED);
+      number(LED_LEVEL);
+      number(SPEED);
+      toggle(PERSIST);
+      toggle(LINK_ALERT);
+      toggle(ERRORS);
+      break;
+    case PHONE: {
+      int s = link_->remaining_seconds();
+      row_(s < 0 ? "Released until resumed" : s ? to_string(s) + " seconds left" : "Bridge enabled");
+      row_("Resume / reconnect", RECONNECT, GREEN);
+      for (int i = 0; i < 5; ++i)
+        row_(i == 4 ? "Release until resumed" : to_string(minutes[i]) + " minutes", TAKE + i);
+      break;
+    }
+    case NETWORK: {
+      char address[64]{};
+      row_(Str(link_->ble_ready() ? "BLE connected  " : "BLE offline  ") + db(in_[2]->state) +
+           (link_->tcp_connected() ? "\nTCP client connected" : "\nTCP waiting"));
+      row_(Str(online() ? "HA API active" : "HA API offline") + "  /  " + db(in_[1]->state) + "\n" +
+           network::get_ip_addresses()[0].str_to(address));
+      row_("Heap " + to_string(esp_get_free_heap_size()) + "  Min " +
+           to_string(esp_get_minimum_free_heap_size()) + "\nLargest " +
+           to_string(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) + "  Up " +
+           to_string(int(in_[3]->state)) + "s");
+      row_("CYD 0.1.0-dev  /  Phone takeover", NAV + PHONE);
+      break;
+    }
+    case CARD:
+      row_(Str(sd_->status()) + "  " + to_string(int(sd_->usage())) + "% used\n" + to_string(sd_->used_mb()) +
+           " / " + to_string(sd_->total_mb()) + " MiB   Free " + to_string(sd_->free_mb()));
+      row_(to_string(sd_->messages()) + " messages   " + to_string(sd_->contacts()) + " contacts\nLast " +
+           stamp(sd_->last_write()) + "   Errors " + to_string(sd_->errors()));
+      row_("Channels " + to_string(sd_->channel_days()) + "d  Reserve " + to_string(sd_->reserve_mb()) +
+           " MiB\n" + (sd_->mounted() && sd_->usage() < 90 ? "Logging available" : "Logging paused"));
+      row_("Safe unmount", UNMOUNT);
+      row_("Remount", REMOUNT);
+      row_("Rebuild index", REBUILD);
+      row_("Export or clear via chat options");
+      break;
+    case MESH:
+      row_(to_string(sd_->contacts()) + " cached entries   /   Refresh", REFRESH, GREEN);
+      row_("Repeaters", ENTER);
+      row_("Recent packets", NAV + PACKETS);
+      row_("Radio", NAV + RADIO);
+      row_("Advertise locally", ADVERT);
+      row_("Flood advertisement", FLOOD);
+      break;
+    case STATS:
+    case RADIO:
+      if (page_ == RADIO) row_("Configure using phone takeover", NAV + PHONE, GREEN);
+      row_((node_.empty() ? "T096" : node_) + "   " + (battery_ < 0 ? "" : to_string(battery_) + "%") + "\n" +
+           (rssi_ ? db(rssi_) : "--") + "    SNR " + (snr_ > -100 ? to_string(snr_).substr(0, 5) : "--"));
+      if (!fresh_()) row_("Offline / cached values", 0, RED);
+      row_(info_.empty() ? "Waiting for HA radio data" : info_);
+      row_("Request statistics", UPDATE);
+      row_("Antenna test", NAV + ANTENNA, GREEN);
+      row_("Signal history", NAV + LOG_STATS);
+      row_("Recent packets", NAV + PACKETS);
+      break;
+    case PACKETS:
+      for (auto &p : packet_)
+        if (!p.empty()) row_(p);
+      if (packet_[0].empty()) row_("Waiting for activity");
+      break;
+    case ANTENNA: {
+      row_(testing_ ? "Stop & save"
+                    : "Start  /  " + (test_channel_.empty() ? Str("All sources") : test_channel_),
+           RUN, GREEN);
+      if (!testing_ && !test_channel_.empty()) row_("Use all sources", ALL_TEST);
+      auto &s = signal_;
+      row_("Samples " + to_string(s.count) +
+           (testing_ ? "    " + to_string((millis() - started_) / 1000) + " s" : "") + "\nLast " +
+           (s.count ? db(s.last) : "--") + "   SNR " + (snr_ > -100 ? to_string(snr_).substr(0, 5) : "--"));
+      if (s.count) {
+        row_("Min " + to_string(s.low) + "   Max " + to_string(s.high) + "   Avg " +
+             to_string(s.sum / s.count));
+        for (int i = 0; i < std::min(24, s.count); i++) {
+          int val = s.samples[(std::max(0, s.count - 24) + i) % 24];
+          int height = std::clamp((val + 145) / 2, 2, 60);
+          auto *bar = lv_obj_create(list_);
+          lv_obj_remove_style_all(bar);
+          lv_obj_set_pos(bar, 8 + i * 12, y_ + 60 - height);
+          lv_obj_set_size(bar, 9, height);
+          lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+          lv_obj_set_style_bg_color(bar, lv_color_hex(0x47E19A), 0);
+        }
+        y_ += 65;
+      }
+      row_("Previous tests", NAV + LOG_TESTS);
+      if (!testing_) row_("Reset results", RESET);
+      break;
+    }
+    case PROFILE:
+      row_(display_name(chat_) + "   /   " + chat_.sender + "\n" + chat_.key + "\n" + chat_.text);
+      row_("Open conversation", NAV + THREAD, GREEN);
+      row_("Favorite / mute / pin", NAV + OPTIONS);
+      if (chat_.flags & DIRECT) {
+        row_("Trace route", TRACE);
+        row_("Request telemetry", TELEMETRY);
+        row_("Discover path", DISCOVER);
+        row_("Repeater status", STATUS);
+      }
+      break;
+    case DETAIL:
+      row_(Str(detail_.sender) + "   " + stamp(detail_.ts) + "\n" +
+           (detail_.flags & DIRECT ? "Direct" : "Channel") + "   " + detail_.meta + "\n" + detail_.text);
+      break;
+    case OPTIONS:
+      row_(chat_.flags & MUTED ? "Unmute" : "Mute", MUTE);
+      row_(chat_.flags & FAVORITE ? "Remove favorite" : "Favorite", STARRED);
+      row_(chat_.flags & PINNED ? "Unpin" : "Pin", PIN);
+      if (!testing_ && channel_key(chat_.key)) row_("Test this channel", CHANNEL_TEST);
+      row_("Export chat", EXPORT);
+      row_("Clear chat", ERASE, RED);
+      break;
+    case QUICK:
+      for (size_t i = 0; i < replies_.size(); i++) row_(replies_[i], REPLY + i);
+      if (!custom_->state.empty()) row_(custom_->state, REPLY + replies_.size(), GREEN);
+      break;
+    case CONFIRM:
+      row_(confirm_ == ERASE   ? "Clear local history for " + display_name(chat_) + "?"
+           : confirm_ == FLOOD ? "Send a flood advertisement?"
+                               : "Restart this terminal?");
+      row_("Confirm", OK, RED);
+      break;
+    default:
+      break;
+  }
+  if (scroll > 0) lv_obj_scroll_to_y(list_, scroll, LV_ANIM_OFF);
+}
+
+void Controller::compose_() {
+  if (draft_key_ != chat_.key) {
+    draft_.clear();
+    draft_key_ = chat_.key;
+  }
+  button_(root_, 3, 1, 78, 35, "Cancel", BACK);
+  button_(root_, 240, 1, 77, 35, page_ == EDIT_REPLY ? "Save" : "Send", SUBMIT, GREEN);
+  counter_ = lv_label_create(root_);
+  lv_obj_set_style_text_color(counter_, lv_color_hex(0x71E1AD), 0);
+  lv_obj_set_pos(counter_, 90, 10);
+  editor_ = lv_textarea_create(root_);
+  lv_obj_set_pos(editor_, 2, 38);
+  lv_obj_set_size(editor_, 316, 59);
+  lv_obj_set_style_pad_all(editor_, 4, 0);
+  lv_textarea_set_max_length(editor_, page_ == EDIT_REPLY ? 96 : 160);
+  lv_textarea_set_text(editor_, page_ == EDIT_REPLY ? custom_->state.c_str() : draft_.c_str());
+  lv_obj_add_event_cb(
+      editor_, [](lv_event_t *e) { static_cast<Controller *>(lv_event_get_user_data(e))->update_count_(); },
+      LV_EVENT_VALUE_CHANGED, this);
+  auto *kb = lv_keyboard_create(root_);
+  lv_obj_set_size(kb, 320, 141);
+  lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_set_style_pad_all(kb, 2, 0);
+  lv_obj_set_style_pad_gap(kb, 2, 0);
+  lv_keyboard_set_textarea(kb, editor_);
+  lv_obj_add_event_cb(
+      kb, [](lv_event_t *e) { static_cast<Controller *>(lv_event_get_user_data(e))->action_ = BACK; },
+      LV_EVENT_CANCEL, this);
+  update_count_();
+}
+
+void Controller::update_count_() {
+  int limit = page_ == EDIT_REPLY ? 96 : budget(chat_.key, node_);
+  int left = limit - int(strlen(lv_textarea_get_text(editor_)));
+  lv_label_set_text(counter_, limit ? (to_string(left) + " bytes left").c_str() : "Need radio name");
+}
+
+void Controller::send_(const Str &body) {
+  if (body.find_first_not_of(" \t\r\n") == Str::npos || int(body.size()) > budget(chat_.key, node_)) {
+    if (counter_)
+      lv_label_set_text(counter_, "Check length");
+    else
+      notice_("Check name / length");
+    return;
+  }
+  if (request_("send", chat_.key, body)) {
+    draft_.clear();
+    go_(THREAD);
+  } else if (counter_)
+    lv_label_set_text(counter_, "Not sent");
+}
+
+void Controller::handle_(int a) {
+  if (a >= TAKE) {
+    link_->takeover(minutes[a - TAKE]);
+    paint_ = true;
+    return;
+  }
+  if (a >= REPLY) {
+    const size_t i = a - REPLY;
+    draft_ = i == replies_.size() ? custom_->state : Str(replies_[i]);
+    draft_key_ = chat_.key;
+    go_(COMPOSE);
+    return;
+  }
+  if (a >= NUMBER) {
+    auto *n = numbers_[a - NUMBER];
+    float next = n->state + n->traits.get_step();
+    n->make_call().set_value(next > n->traits.get_max_value() ? n->traits.get_min_value() : next).perform();
+    paint_ = true;
+    return;
+  }
+  if (a >= SWITCH) {
+    toggles_[a - SWITCH]->toggle();
+    paint_ = true;
+    return;
+  }
+  if (a >= ITEM) {
+    if (loading_ || a - ITEM >= count_) return;
+    if (page_ == THREAD) {
+      detail_ = rows_[a - ITEM];
+      selected_ = offset_;
+      go_(DETAIL);
+    } else {
+      chat_ = rows_[a - ITEM];
+      back_ = page_;
+      go_(page_ == CHATS ? THREAD : PROFILE);
+    }
+    return;
+  }
+  if (a >= NAV) {
+    go_(Page(a - NAV));
+    return;
+  }
+  switch (a) {
+    case CHECK_RED:
+    case CHECK_GREEN:
+    case CHECK_BLUE:
+      test_rgb_ = a == CHECK_RED ? 0xff0000 : a == CHECK_GREEN ? 0x00ff00 : 0x0000ff;
+      test_at_ = millis();
+      break;
+    case CHECK_SD:
+      if (sd_->mounted()) sd_->self_test();
+      break;
+    case UNLOCK:
+      go_(CHATS);
+      break;
+    case BACK:
+      switch (page_) {
+        case COMPOSE:
+          draft_ = lv_textarea_get_text(editor_);
+          go_(THREAD);
+          break;
+        case DETAIL:
+          go_(THREAD, selected_);
+          break;
+        case QUICK:
+        case OPTIONS:
+          go_(THREAD);
+          break;
+        case THREAD:
+          go_(back_);
+          break;
+        case PROFILE:
+          go_(CONTACTS);
+          break;
+        case LOG_TESTS:
+          go_(ANTENNA);
+          break;
+        case ANTENNA:
+        case LOG_STATS:
+        case PACKETS:
+          go_(STATS);
+          break;
+        case CONFIRM:
+          go_(confirm_ == ERASE ? OPTIONS : confirm_ == FLOOD ? MESH : SETTINGS);
+          break;
+        default:
+          go_(SETTINGS);
+      }
+      break;
+    case PREV:
+      go_(page_, std::max(0, offset_ - 4));
+      break;
+    case NEXT:
+      go_(page_, offset_ + 4);
+      break;
+    case LATEST:
+      go_(THREAD);
+      break;
+    case FILTER:
+      filter_ = (filter_ + 1) % (page_ == CHATS ? 4 : 8);
+      go_(page_);
+      break;
+    case ENTER:
+      page_ = CONTACTS;
+      filter_ = 3;
+      go_(CONTACTS);
+      break;
+    case SUBMIT:
+      if (page_ == EDIT_REPLY) {
+        Str s = lv_textarea_get_text(editor_);
+        if (s.size() <= 96) {
+          custom_->make_call().set_value(s).perform();
+          go_(SETTINGS);
+        }
+      } else
+        send_(lv_textarea_get_text(editor_));
+      break;
+    case REFRESH:
+      request_("refresh");
+      break;
+    case ADVERT:
+      request_("advert");
+      break;
+    case UPDATE:
+      request_("stats");
+      break;
+    case TRACE:
+      request_("trace", chat_.key);
+      break;
+    case TELEMETRY:
+      request_("telemetry", chat_.key);
+      break;
+    case DISCOVER:
+      request_("path", chat_.key);
+      break;
+    case STATUS:
+      request_("status", chat_.key);
+      break;
+    case RECONNECT:
+      link_->takeover(0);
+      break;
+    case READ_ALL:
+      read_all();
+      notice_("Mark read requested");
+      break;
+    case TEST:
+      test_led();
+      break;
+    case REMOUNT:
+      sd_->remount();
+      break;
+    case UNMOUNT:
+      sd_->unmount();
+      break;
+    case REBUILD:
+      sd_->rebuild();
+      break;
+    case EXPORT:
+      notice_(sd_->export_chat(chat_.key) ? "Export requested" : "Busy");
+      break;
+    case ERASE:
+    case RESTART:
+    case FLOOD:
+      confirm_ = a;
+      go_(CONFIRM);
+      break;
+    case OK:
+      if (confirm_ == ERASE) {
+        if (sd_->clear_chat(chat_.key)) go_(CHATS);
+      } else if (confirm_ == FLOOD) {
+        request_("flood");
+        go_(MESH);
+      } else
+        App.safe_reboot();
+      break;
+    case CHANNEL_TEST:
+      test_channel_ = chat_.key;
+      go_(ANTENNA);
+      break;
+    case ALL_TEST:
+      test_channel_.clear();
+      paint_ = true;
+      break;
+    case RUN:
+      if (testing_) {
+        auto &s = signal_;
+        Str result = (test_channel_.empty() ? Str("All") : test_channel_) + " " +
+                     to_string((millis() - started_) / 1000) + "s  Samples " + to_string(s.count);
+        if (s.count)
+          result +=
+              " Min " + to_string(s.low) + " Max " + to_string(s.high) + " Avg " + to_string(s.sum / s.count);
+        if (!sd_->log_sample("antenna", result, clock_->timestamp_now())) notice_("Result in RAM only");
+        request_("antenna_stop");
+        testing_ = false;
+      } else if (request_("antenna_start", test_channel_)) {
+        signal_ = {};
+        testing_ = true;
+        started_ = millis();
+      }
+      paint_ = true;
+      break;
+    case RESET:
+      signal_ = {};
+      paint_ = true;
+      break;
+    case PIN:
+    case STARRED:
+    case MUTE: {
+      uint8_t next = chat_.flags ^ (a == PIN ? PINNED : a == MUTE ? MUTED : FAVORITE);
+      if (sd_->save_flags(chat_.key, next)) {
+        chat_.flags = next;
+        paint_ = true;
+      } else
+        notice_("Archive busy");
+      break;
+    }
+    default:
+      break;
+  }
+}
+}  // namespace esphome::meshcore_controller

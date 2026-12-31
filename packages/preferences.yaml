@@ -1,0 +1,183 @@
+number:
+  - platform: template
+    name: Brightness
+    id: pref_brightness
+    min_value: 5
+    max_value: 100
+    step: 5
+    initial_value: 65
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Screen timeout
+    id: pref_screen_timeout
+    min_value: 15
+    max_value: 600
+    step: 15
+    initial_value: 120
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: LED brightness
+    id: pref_led_brightness
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 30
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Night brightness
+    id: pref_night_brightness
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 10
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Minimum brightness
+    id: pref_minimum_brightness
+    min_value: 5
+    max_value: 100
+    step: 5
+    initial_value: 15
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Maximum brightness
+    id: pref_maximum_brightness
+    min_value: 5
+    max_value: 100
+    step: 5
+    initial_value: 95
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Quiet start
+    id: pref_quiet_start
+    min_value: 0
+    max_value: 23
+    step: 1
+    initial_value: 22
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Quiet end
+    id: pref_quiet_end
+    min_value: 0
+    max_value: 23
+    step: 1
+    initial_value: 7
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Pulse duration
+    id: pref_pulse_duration
+    min_value: 100
+    max_value: 1000
+    step: 50
+    initial_value: 400
+    optimistic: true
+    restore_value: true
+switch:
+  - platform: template
+    name: Screen
+    id: pref_screen
+    optimistic: true
+    restore_mode: ALWAYS_ON
+  - platform: template
+    name: Automatic brightness
+    id: pref_automatic_brightness
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Message LED
+    id: pref_message_led
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Persistent unread
+    id: pref_persistent_unread
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Connectivity alerts
+    id: pref_connectivity_alerts
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Error alerts
+    id: pref_error_alerts
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Wake direct
+    id: pref_wake_direct
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Wake mention
+    id: pref_wake_mention
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Quiet hours
+    id: pref_quiet_hours
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    name: Wake channel
+    id: pref_wake_channel
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+text:
+  - platform: template
+    name: Custom reply
+    id: custom_reply
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 96
+    initial_value: "Standing by"
+button:
+  - platform: template
+    name: Mark all read
+    on_press:
+      - lambda: id(terminal).read_all();
+  - platform: template
+    name: LED test
+    on_press:
+      - lambda: id(terminal).test_led();
+
+sensor:
+  - platform: template
+    name: Unread direct
+    update_interval: 10s
+    accuracy_decimals: 0
+    lambda: return id(sd_store).unread_direct();
+  - platform: template
+    name: Unread channel
+    update_interval: 10s
+    accuracy_decimals: 0
+    lambda: return id(sd_store).unread_channel();
+  - platform: template
+    name: Total unread
+    update_interval: 10s
+    accuracy_decimals: 0
+    lambda: return id(sd_store).unread_direct() + id(sd_store).unread_channel();
+  - platform: template
+    name: Free heap
+    update_interval: 10s
+    accuracy_decimals: 0
+    lambda: return esp_get_free_heap_size();
+  - platform: template
+    name: Minimum heap
+    update_interval: 10s
+    accuracy_decimals: 0
+    lambda: return esp_get_minimum_free_heap_size();
+  - platform: template
+    name: Largest block
+    update_interval: 10s
+    accuracy_decimals: 0
+    lambda: return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

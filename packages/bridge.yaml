@@ -1,0 +1,82 @@
+esp32_ble:
+  io_capability: keyboard_only
+  auth_req_mode: bond_mitm
+  max_connections: 1
+  max_notifications: 2
+  max_discovered_characteristics: 24
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: false
+    interval: 1100ms
+    window: 110ms
+
+ble_client:
+  - id: meshcore_ble
+    mac_address: !secret t096_mac
+    auto_connect: true
+    on_passkey_request:
+      then:
+        - ble_client.passkey_reply:
+            id: meshcore_ble
+            passkey: !secret t096_pin
+
+meshcore_ble_bridge:
+  id: meshcore_bridge
+  ble_client_id: meshcore_ble
+  allowed_client: !secret ha_ipv4
+  port: 5000
+  reconnect_seconds: 3
+
+binary_sensor:
+  - platform: template
+    id: t096_ble
+    name: T096 BLE
+    device_class: connectivity
+    lambda: return id(meshcore_bridge).ble_ready();
+  - platform: template
+    id: t096_tcp
+    name: T096 TCP
+    device_class: connectivity
+    lambda: return id(meshcore_bridge).tcp_connected();
+
+sensor:
+  - platform: ble_client
+    ble_client_id: meshcore_ble
+    type: rssi
+    id: t096_rssi
+    name: T096 BLE RSSI
+    update_interval: 60s
+  - platform: template
+    id: takeover_remaining
+    name: Phone takeover remaining
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: 5s
+    lambda: return id(meshcore_bridge).remaining_seconds();
+
+button:
+  - platform: template
+    name: BLE disconnect
+    on_press:
+      - lambda: id(meshcore_bridge).takeover(-1);
+  - platform: template
+    name: BLE reconnect
+    on_press:
+      - lambda: id(meshcore_bridge).takeover(0);
+  - platform: template
+    name: Phone takeover 5 min
+    on_press:
+      - lambda: id(meshcore_bridge).takeover(5);
+  - platform: template
+    name: Phone takeover 15 min
+    on_press:
+      - lambda: id(meshcore_bridge).takeover(15);
+  - platform: template
+    name: Phone takeover 30 min
+    on_press:
+      - lambda: id(meshcore_bridge).takeover(30);
+  - platform: template
+    name: Phone takeover 60 min
+    on_press:
+      - lambda: id(meshcore_bridge).takeover(60);

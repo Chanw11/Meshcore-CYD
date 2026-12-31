@@ -1,0 +1,34 @@
+substitutions:
+  panel: ESP32-2432S028-7789
+  timezone: UTC
+  calibrate_touch: "false"
+  rotation: "90"
+
+esphome:
+  name: meshcore-cyd
+  friendly_name: MeshCore CYD
+  project:
+    name: chanw11.meshcore_cyd
+    version: 0.1.0-dev
+  min_version: 2026.12.3
+
+esp32:
+  board: esp32dev
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_FATFS_SECTOR_512: "y"
+      CONFIG_FATFS_SECTOR_4096: "n"
+      CONFIG_FATFS_MAX_LFN: "64"
+      CONFIG_FATFS_VOLUME_COUNT: "1"
+      CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY: "y"
+
+packages:
+  hardware: !include packages/hardware.yaml
+  connectivity: !include packages/connectivity.yaml
+  interface: !include ui/display.yaml
+  bridge: !include packages/bridge.yaml
+  storage: !include packages/storage.yaml
+  preferences: !include packages/preferences.yaml
+  controller: !include packages/controller.yaml

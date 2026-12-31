@@ -1,0 +1,26 @@
+# T096 companion bridge
+
+## Setup
+
+In `secrets.yaml`, set `t096_mac` to the T096 BLE address, `t096_pin` to its numeric pairing passkey and `ha_ipv4` to the source IPv4 address the CYD sees from the Home Assistant VM. Reserve both addresses in DHCP. Use a BLE scan to find the T096 address. An iPhone peripheral UUID cannot substitute for that address.
+
+Disconnect the phone from MeshCore before pairing. After the **T096 BLE** entity turns on, choose TCP in MeshCore-HA, specify the CYD address and use port 5000. The **T096 TCP** entity tracks the accepted socket. ESPHome's encrypted API is separate. Configure the port and initial reconnect delay in [bridge.yaml](../packages/bridge.yaml).
+
+**Network boundary.** Companion TCP is plaintext. The firmware checks one IPv4 host and closes the listener while that client is connected. An address check cannot authenticate a process on that host. Restrict the port with network firewall rules, isolate untrusted peers and never forward this port to the Internet. A trusted client can issue privileged companion commands. Never log packet contents or run another MeshCore client on the HA host during operation.
+
+## Lifecycle
+
+- The CYD uses passive scanning, one BLE slot and keyboard-only passkey authentication. It requests MITM-protected encryption. It waits for authentication, Nordic UART characteristics, a usable MTU and the notification descriptor write before serving TCP. When a bonded reconnect produces no pairing event, a successful MITM-protected read of the notification descriptor after five seconds also verifies the link. ESPHome owns MTU exchange and the descriptor write. The setup deadline after a BLE connect event is 30 seconds.
+- The T096 radio uses [nRF52 BLE UART](https://github.com/meshcore-dev/MeshCore/blob/0ec9083/src/helpers/nrf52/SerialBLEInterface.cpp). Its [frame limit](https://github.com/meshcore-dev/MeshCore/blob/0ec9083/src/helpers/BaseSerialInterface.h) is 176 bytes. MTU must be at least 179 so every permitted command fits one acknowledged GATT write. Each notification maps to one reply. A usable negotiated MTU is accepted even on a non-OK report as discussed in [upstream #5](https://github.com/matthew73210/meshcore-ble-bridge/pull/5).
+- [TCP framing](https://github.com/meshcore-dev/meshcore_py/blob/fb2279f/src/meshcore/tcp_cx.py) is `<` for a command or `>` for a reply, two bytes of little-endian length and the payload. Invalid lengths or direction close the socket. The bridge holds one 179-byte input buffer and uses ESPHome's 1024-byte TCP transmit buffer. A stalled peer or missing GATT write completion causes disconnect. Commands never replay. Lost responses after an interrupted send leave delivery unknown.
+- BLE failures close the client and trigger a reconnect delay, doubling from 3 seconds to 60 seconds until setup succeeds. Losing Wi-Fi or the TCP session leaves BLE available. The bridge never polls the companion queue itself. HA performs initialization and contact/channel refresh when reconnecting. If the integration stops retrying, reload the HA config entry after BLE returns.
+- Use **Phone takeover** for 5, 15, 30 or 60 minutes. **BLE disconnect** releases indefinitely. **BLE reconnect** ends takeover or cycles an active link. The remaining time sensor shows seconds, 0 for normal mode and -1 for indefinite release. Only the indefinite choice is stored in ESPHome preferences, subject to the flash write interval. Timed releases expire on reboot. The phone may hold BLE beyond expiration. Disconnect it before expecting the CYD to regain access.
+- Takeover immediately closes TCP and cancels unsubmitted data. A write already accepted by the BLE stack may have reached the radio. Check its result before resending. Messages consumed on the phone might never appear in HA or CYD history.
+
+## Maintenance
+
+This local MIT fork is based on [matthew73210/meshcore-ble-bridge db6bfde](https://github.com/matthew73210/meshcore-ble-bridge/tree/db6bfdef4681294bf6439d0d001e8dfeb430b556). Retain [the upstream notice](../components/meshcore_ble_bridge/LICENSE). The fork uses ESPHome 2026.12.3 socket helpers and BLE discovery APIs, removes unbounded vectors and keeps one authenticated command path. Review upstream MTU, GATT cache and TCP changes before updating. Confirm the T096 firmware still uses these NUS characteristics and frame bounds.
+
+Build [the host test](../tests/bridge.cpp) with `c++ -std=c++17 -Wall -Wextra -Werror tests/bridge.cpp -o bridge-test` and run the resulting executable. It covers fragmented stream reads, invalid headers, payload limits, MTU bounds and takeover timer rollover. It does not exercise actual TCP sockets, pairing, or the HA integration.
+
+On hardware, check first-time and bonded connections, wrong PIN with no TCP listener, blocked source IP, simultaneous clients, radio restarts, Wi-Fi and HA recovery, each release duration, and OTA during idle BLE. Confirm the installed nRF52 UART advertises write-with-response support. Verify contact/channel refresh, incoming and maximum-length outgoing messages. Log heap after repeated reconnects and concurrent SD activity.

@@ -1,0 +1,75 @@
+meshcore_controller:
+  id: terminal
+  startup_page: Chats
+  # Direct, channel, mention, favorite and failure
+  pulses: [3, 2, 3, 3, 3]
+  direct: 0xA336FF
+  channel: 0x00FF55
+  mention: 0x00FFFF
+  favorite: 0x0060FF
+  replies: ["Received", "Testing", "Yes", "No", "On my way", "Signal report?", "Thank you"]
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(terminal).bind(!id(gui).is_failed(), *id(sd_store), *id(meshcore_bridge), *id(wall_clock), *id(custom_reply),
+            {id(backlight), id(red_pwm), id(green_pwm), id(blue_pwm)},
+            {id(ambient), id(wifi_db), id(t096_rssi), id(up_seconds)},
+            {id(pref_brightness),
+             id(pref_screen_timeout),
+             id(pref_led_brightness),
+             id(pref_night_brightness),
+             id(pref_minimum_brightness),
+             id(pref_maximum_brightness),
+             id(pref_quiet_start),
+             id(pref_quiet_end),
+             id(pref_pulse_duration)},
+            {id(pref_screen),
+             id(pref_automatic_brightness),
+             id(pref_message_led),
+             id(pref_persistent_unread),
+             id(pref_connectivity_alerts),
+             id(pref_error_alerts),
+             id(pref_wake_direct),
+             id(pref_wake_mention),
+             id(pref_quiet_hours),
+             id(pref_wake_channel)});
+api:
+  actions:
+    - action: message
+      variables:
+        target: string
+        name: string
+        sender: string
+        body: string
+        stamp: int
+        status: string
+        info: string
+      then:
+        - lambda: id(terminal).message(target, name, sender, body, stamp, status, info);
+    - action: contact
+      variables:
+        target: string
+        name: string
+        kind: string
+        info: string
+      then:
+        - lambda: id(terminal).contact(target, name, kind, info);
+    - action: radio
+      variables:
+        name: string
+        battery: int
+        rssi: int
+        snr: float
+        packet: string
+        channel: string
+        info: string
+      then:
+        - lambda: id(terminal).radio(name, battery, rssi, snr, info, packet, channel);
+    - action: mark_read
+      variables:
+        target: string
+      then:
+        - lambda: id(sd_store).mark_read(target);

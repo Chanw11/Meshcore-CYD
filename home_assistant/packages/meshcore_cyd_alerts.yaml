@@ -1,0 +1,67 @@
+# Optional. Replace the notify action and companion entity IDs before installing.
+automation:
+  - id: meshcore_cyd_notices
+    alias: MeshCore CYD phone alerts
+    mode: parallel
+    max: 5
+    triggers:
+      - trigger: event
+        event_type: meshcore_cyd_alert
+        id: message
+      - trigger: numeric_state
+        entity_id: sensor.meshcore_abc123_battery_percentage_t096
+        below: 15
+        id: low_battery
+      - trigger: state
+        entity_id: binary_sensor.meshcore_cyd_t096_ble
+        to: "off"
+        for: "00:05:00"
+        id: bluetooth
+      - trigger: state
+        entity_id:
+          - binary_sensor.meshcore_abc123_err_pool_full_t096
+          - binary_sensor.meshcore_abc123_err_cad_timeout_t096
+          - binary_sensor.meshcore_abc123_err_rx_timeout_t096
+        to: "on"
+        id: radio_fault
+      - trigger: state
+        entity_id: binary_sensor.meshcore_cyd_sd_mounted
+        to: "off"
+        for: "00:01:00"
+        id: storage_offline
+      - trigger: state
+        entity_id: sensor.meshcore_cyd_sd_errors
+        id: storage_error
+      - trigger: numeric_state
+        entity_id: sensor.meshcore_cyd_sd_usage
+        above: 79.99
+        id: storage_80_percent
+      - trigger: numeric_state
+        entity_id: sensor.meshcore_cyd_sd_usage
+        above: 89.99
+        id: storage_90_percent
+      - trigger: state
+        entity_id: binary_sensor.meshcore_cyd_t096_tcp
+        to: unavailable
+        for: "00:05:00"
+        id: terminal_unavailable
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.id != 'bluetooth' or is_state('sensor.meshcore_cyd_phone_takeover_remaining', '0') }}
+      - condition: template
+        value_template: >-
+          {{ trigger.id != 'storage_error' or (trigger.from_state is not none and trigger.to_state is not none
+             and trigger.to_state.state | int(0) > trigger.from_state.state | int(0)) }}
+    actions:
+      - action: notify.mobile_app_your_iphone
+        data:
+          title: MeshCore
+          message: >-
+            {% if trigger.id == 'message' %}
+              {% set event = trigger.event.data %}
+              {{ 'Favorite contact' if event.favorite else 'Mention' if event.mention else 'Direct message' }}
+              from {{ event.sender }}
+            {% else %}
+              {{ trigger.id | replace('_', ' ') | capitalize }} ({{ trigger.entity_id }})
+            {% endif %}

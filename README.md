@@ -1,0 +1,34 @@
+# MeshCore CYD
+
+**A local MeshCore touchscreen terminal for the ESP32-2432S028 and Heltec T096.**
+
+![ESPHome 2026.12.3](https://img.shields.io/badge/ESPHome-2026.12.3-156a52)
+![Release alpha](https://img.shields.io/badge/release-alpha-855a24)
+
+The CYD connects to the T096 over BLE and presents one TCP session to the MeshCore Home Assistant integration. Home Assistant owns the radio message queue. A separate encrypted ESPHome API connection mirrors messages and forwards touchscreen requests.
+
+| Terminal | Hardware | Home Assistant |
+| --- | --- | --- |
+| Chats, contacts, quick replies and signal monitoring | LVGL, resistive touch, RGB alerts and a microSD archive | Single-client BLE bridge, encrypted API and OTA, optional dashboard |
+
+## Quick start
+
+1. Identify your CYD display preset and back up the current firmware and SD card. The default is ST7789V. Set panel to ESP32-2432S028 for a confirmed ILI9341 board. [Hardware guide](docs/hardware.md)
+2. In ESPHome Device Builder 2026.12.3, create a device named meshcore-cyd and paste the GitHub-backed config. ESPHome fetches the firmware package and all three external components from the pinned tag. [Device Builder YAML](device-builder.yaml)
+3. Add the six secret keys in Device Builder's Secrets editor and supply your own values. Keep secrets.yaml private. Restrict TCP port 5000 to the HA host. [Example secrets](secrets.example.yaml)
+4. Validate and compile, then flash the CYD by USB. Install the optional HA adapter separately for live chats and touchscreen sends. [Installation](docs/installation.md) · [HA setup](docs/home_assistant.md)
+
+## Project status
+
+This is an alpha for hardware evaluation. Both display profiles have compiled. Physical testing of touch, BLE pairing, SD durability and OTA remains pending. The touchscreen can browse cached conversations offline. Live messaging requires Home Assistant. [Validation and known limitations](PROJECT_STATUS.md)
+
+| Resource | What it covers |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Message ownership and firmware layout |
+| [BLE bridge](docs/bridge.md) | Pairing, trusted LAN and phone takeover |
+| [Storage](docs/storage.md) | Filesystem, privacy, export and recovery |
+| [Testing](docs/testing.md) | Host checks and hardware acceptance |
+| [Troubleshooting](docs/troubleshooting.md) | Display, network and SD symptoms |
+| [Changelog](CHANGELOG.md) | Changes by version |
+
+For local development, use meshcore-cyd.yaml with the included sources. The vendored BLE bridge retains its [upstream MIT license](components/meshcore_ble_bridge/LICENSE).

@@ -1,0 +1,160 @@
+title: MeshCore
+views:
+  - title: Chats
+    path: chats
+    icon: mdi:message-text
+    cards:
+      - type: entities
+        title: Write a message
+        entities:
+          - sensor.meshcore_cyd_sync
+          - select.meshcore_recipient_type
+          - select.meshcore_contact
+          - select.meshcore_channel
+          - text.meshcore_message
+          - script.meshcore_cyd_send
+          - sensor.meshcore_abc123_last_message_delivery_t096
+          - script.meshcore_cyd_read
+          - button.meshcore_cyd_mark_all_read
+          - sensor.meshcore_cyd_unread_direct
+          - sensor.meshcore_cyd_unread_channel
+      - type: markdown
+        title: Conversations
+        content: |
+          {% set rows = state_attr('sensor.meshcore_cyd_sync', 'messages') or [] %}
+          {% set unread = state_attr('sensor.meshcore_cyd_sync', 'unread') or [] %}
+          {% for m in rows | unique(attribute='target') %}
+          <code>{{ '●' if m.target in unread else '○' }} {{ m.name | e }} · {{ m.stamp | timestamp_custom('%H:%M') }} · {{ m.body[:48] | e }}</code><br>
+          {% else %}Waiting for messages.{% endfor %}
+      - type: markdown
+        title: Recent messages
+        content: |
+          {% set rows = state_attr('sensor.meshcore_cyd_sync', 'messages') or [] %}
+          {% for m in rows %}
+          <code>{{ m.stamp | timestamp_custom('%d %b %H:%M') }} · {{ m.name | e }} · {{ m.sender | e }} [{{ m.status }}]<br>{{ m.body | e }}<br>{{ m.info | e }}</code><br>
+          {% else %}No messages this session.{% endfor %}
+  - title: Network
+    path: network
+    icon: mdi:access-point-network
+    cards:
+      - type: entities
+        title: Contact browser
+        entities:
+          - select.meshcore_added_contact
+          - select.meshcore_discovered_contact
+          - sensor.meshcore_abc123_node_count_t096
+          - sensor.meshcore_abc123_rate_limiter_tokens_t096
+      - type: markdown
+        title: Directory and repeater paths
+        content: |
+          {% for c in state_attr('sensor.meshcore_cyd_sync', 'directory') or [] %}
+          <code>{{ c.kind }} · {{ c.name | e }} · {{ c.target[:12] }}<br>{{ c.info | e }}</code><br>
+          {% else %}Waiting for directory sync.{% endfor %}
+      - type: map
+        title: Advertised locations
+        # Add enabled tracked repeater/client GPS entities here.
+        entities:
+          - device_tracker.meshcore_abc123_gps_t096
+      - type: entities
+        title: T096 radio
+        entities:
+          - sensor.meshcore_abc123_node_status_t096
+          - sensor.meshcore_abc123_frequency_t096
+          - sensor.meshcore_abc123_bandwidth_t096
+          - sensor.meshcore_abc123_spreading_factor_t096
+          - sensor.meshcore_abc123_tx_power_t096
+          - sensor.meshcore_abc123_battery_percentage_t096
+          - sensor.meshcore_abc123_battery_voltage_t096
+  - title: Reception
+    path: reception
+    icon: mdi:antenna
+    cards:
+      - type: history-graph
+        title: Signal and noise floor
+        hours_to_show: 24
+        entities:
+          - sensor.meshcore_abc123_last_rssi_t096
+          - sensor.meshcore_abc123_last_snr_t096
+          - sensor.meshcore_abc123_noise_floor_t096
+      - type: history-graph
+        title: Packet counters
+        hours_to_show: 24
+        entities:
+          - sensor.meshcore_abc123_nb_recv_t096
+          - sensor.meshcore_abc123_nb_sent_t096
+          - sensor.meshcore_abc123_recv_errors_t096
+      - type: markdown
+        title: Antenna comparison
+        content: |
+          {% set t = state_attr('sensor.meshcore_cyd_sync', 'antenna') %}
+          {% if t %}
+          {{ t.started | timestamp_custom('%d %b %H:%M') }} · {{ 'Running' if t.active else (t.seconds ~ 's') }} · {{ t.samples }} packets
+
+          {% if t.samples %}
+          RSSI {{ t['min'] }} to {{ t['max'] }} dBm · mean {{ t.avg_rssi | round(1) }} dBm
+
+          Mean SNR {{ t.avg_snr | round(2) }} dB
+          {% endif %}
+          {% else %}Start a test on the touchscreen.{% endif %}
+      - type: markdown
+        title: Latest packets
+        content: |
+          {% for p in state_attr('sensor.meshcore_cyd_sync', 'packets') or [] %}
+          <code>{{ p.stamp | timestamp_custom('%H:%M:%S') }} · {{ p.channel or '—' }} · type {{ p.kind }} · {{ p.rssi }} dBm · {{ p.snr }} dB · hops {{ p.hops }}</code><br>
+          {% else %}No RX log packets.{% endfor %}
+  - title: Terminal
+    path: terminal
+    icon: mdi:monitor-dashboard
+    cards:
+      - type: entities
+        title: Connections
+        show_header_toggle: false
+        entities:
+          - binary_sensor.meshcore_cyd_t096_ble
+          - binary_sensor.meshcore_cyd_t096_tcp
+          - sensor.meshcore_cyd_t096_ble_rssi
+          - sensor.meshcore_cyd_wifi_rssi
+          - sensor.meshcore_cyd_phone_takeover_remaining
+          - button.meshcore_cyd_phone_takeover_5_min
+          - button.meshcore_cyd_phone_takeover_15_min
+          - button.meshcore_cyd_phone_takeover_30_min
+          - button.meshcore_cyd_phone_takeover_60_min
+          - button.meshcore_cyd_ble_disconnect
+          - button.meshcore_cyd_ble_reconnect
+          - sensor.meshcore_cyd_free_heap
+          - sensor.meshcore_cyd_minimum_heap
+          - sensor.meshcore_cyd_largest_block
+      - type: entities
+        title: Display and notifications
+        show_header_toggle: false
+        entities:
+          - switch.meshcore_cyd_screen
+          - number.meshcore_cyd_brightness
+          - switch.meshcore_cyd_automatic_brightness
+          - number.meshcore_cyd_screen_timeout
+          - switch.meshcore_cyd_message_led
+          - number.meshcore_cyd_led_brightness
+          - switch.meshcore_cyd_quiet_hours
+          - number.meshcore_cyd_quiet_start
+          - number.meshcore_cyd_quiet_end
+          - switch.meshcore_cyd_wake_direct
+          - switch.meshcore_cyd_wake_channel
+          - switch.meshcore_cyd_wake_mention
+          - button.meshcore_cyd_led_test
+          - text.meshcore_cyd_custom_reply
+      - type: entities
+        title: Archive
+        entities:
+          - binary_sensor.meshcore_cyd_sd_mounted
+          - sensor.meshcore_cyd_sd_status
+          - sensor.meshcore_cyd_sd_total
+          - sensor.meshcore_cyd_sd_used
+          - sensor.meshcore_cyd_sd_free
+          - sensor.meshcore_cyd_sd_usage
+          - sensor.meshcore_cyd_sd_messages
+          - sensor.meshcore_cyd_sd_contacts
+          - sensor.meshcore_cyd_sd_errors
+          - sensor.meshcore_cyd_sd_last_write
+          - button.meshcore_cyd_sd_unmount
+          - button.meshcore_cyd_sd_remount
+          - button.meshcore_cyd_sd_rebuild

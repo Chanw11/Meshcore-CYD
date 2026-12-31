@@ -1,0 +1,94 @@
+meshcore_storage:
+  id: sd_store
+  clk: 18
+  mosi: 23
+  miso: 19
+  cs: 5
+  reserve_mb: 64
+  channel_days: 365
+  statistics_days: 90
+  diagnostic_days: 7
+
+binary_sensor:
+  - platform: template
+    name: SD Mounted
+    id: sd_mounted
+    lambda: return id(sd_store).mounted();
+
+sensor:
+  - platform: template
+    name: SD Worker Minimum Stack Free
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    unit_of_measurement: B
+    update_interval: 60s
+    lambda: return id(sd_store).stack_min();
+  - platform: template
+    name: SD Total
+    unit_of_measurement: MiB
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return id(sd_store).total_mb();
+  - platform: template
+    name: SD Used
+    unit_of_measurement: MiB
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return id(sd_store).used_mb();
+  - platform: template
+    name: SD Free
+    unit_of_measurement: MiB
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return id(sd_store).free_mb();
+  - platform: template
+    name: SD Usage
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 30s
+    lambda: return id(sd_store).usage();
+  - platform: template
+    name: SD Errors
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: return id(sd_store).errors();
+  - platform: template
+    name: SD Last Write
+    device_class: timestamp
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: "return id(sd_store).last_write() ? float(id(sd_store).last_write()) : NAN;"
+  - platform: template
+    name: SD Messages
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return id(sd_store).messages();
+  - platform: template
+    name: SD Contacts
+    accuracy_decimals: 0
+    update_interval: 30s
+    lambda: return id(sd_store).contacts();
+
+text_sensor:
+  - platform: template
+    name: SD Status
+    update_interval: 5s
+    lambda: return std::string(id(sd_store).status());
+
+button:
+  - platform: template
+    name: SD Self Test
+    on_press:
+      - lambda: id(sd_store).self_test();
+  - platform: template
+    name: SD Unmount
+    on_press:
+      - lambda: id(sd_store).unmount();
+  - platform: template
+    name: SD Remount
+    on_press:
+      - lambda: id(sd_store).remount();
+  - platform: template
+    name: SD Rebuild
+    on_press:
+      - lambda: id(sd_store).rebuild();

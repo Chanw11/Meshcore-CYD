@@ -1,0 +1,290 @@
+#include "meshcore_controller.h"
+
+#include <cmath>
+
+#include "esphome/components/wifi/wifi_component.h"
+
+namespace esphome::meshcore_controller {
+using namespace meshcore_storage;
+
+void Controller::bind(bool display_ok, Archive &sd, Bridge &link, time::RealTimeClock &clock,
+                      text::Text &custom, Outputs outputs, Inputs inputs, Settings settings,
+                      Toggles toggles) {
+  sd_ = &sd;
+  link_ = &link;
+  clock_ = &clock;
+  custom_ = &custom;
+  out_ = outputs;
+  in_ = inputs;
+  numbers_ = settings;
+  toggles_ = toggles;
+  sd.on_record([this](const Record &r, bool live) { receive_(r, live); });
+  if (!display_ok || !lv_display_get_default()) return;
+  root_ = lv_screen_active();
+  if (!root_) return;
+  lv_obj_clean(root_);
+  lv_obj_set_scrollable(root_, false);
+  last_input_ = millis();
+  go_(page_);
+}
+
+void Controller::message(const Str &target, const Str &name, const Str &sender, const Str &body, int stamp,
+                         const Str &status, const Str &info) {
+  if (!sd_ || !destination(target) || body.empty()) return;
+  Record r{};
+  copy_text(r.key, target);
+  copy_text(r.name, name);
+  copy_text(r.sender, sender);
+  copy_text(r.text, body);
+  copy_text(r.meta, status + " " + info);
+  r.ts = stamp;
+  r.flags = channel_key(target) ? 0 : DIRECT;
+  if (status == "rx")
+    r.flags |= UNREAD;
+  else if (status == "history")
+    r.flags |= HISTORICAL;
+  else
+    r.flags |= OUTGOING;
+  // Live and replayed receipts share an ID. Different send states remain distinct.
+  Str identity = target + "|" + std::to_string(stamp) + "|" + sender + "|" + body;
+  if (r.flags & OUTGOING) identity += "|" + status;
+  r.id = key_id(identity.c_str());
+  if (!sd_->append(r)) notice_("Archive busy");
+}
+
+void Controller::contact(const Str &target, const Str &name, const Str &kind, const Str &info) {
+  if (!sd_ || !destination(target)) return;
+  Record r{};
+  copy_text(r.key, target);
+  copy_text(r.name, name);
+  copy_text(r.sender, kind);
+  copy_text(r.text, info);
+  r.flags = CONTACT | (channel_key(target) ? 0 : DIRECT);
+  r.ts = clock_->timestamp_now();
+  r.id = key_id((target + "|" + name + "|" + kind + "|" + info).c_str());
+  if (!sd_->append(r)) notice_("Contact queue full");
+}
+
+void Controller::radio(const Str &name, int battery, int rssi, float snr, const Str &info, const Str &packet,
+                       const Str &channel) {
+  heartbeat_ = millis();
+  if (!name.empty()) node_ = name;
+  if (battery >= 0) battery_ = battery;
+  if (rssi < 0) {
+    rssi_ = rssi;
+    if (testing_ && (test_channel_.empty() || test_channel_ == channel)) signal_.add(rssi);
+    if (!packet.empty() && clock_) {
+      for (int i = 5; i > 0; --i) packet_[i] = std::move(packet_[i - 1]);
+      packet_[0] = clock_->now().strftime("%H:%M:%S") + " " + packet.substr(0, 40) + " " +
+                   channel.substr(0, 4) + "\nRSSI " + std::to_string(rssi) + " dBm   SNR " +
+                   std::to_string(snr).substr(0, 5);
+      if (page_ == PACKETS) paint_ = true;
+    }
+  }
+  if (snr > -100) snr_ = snr;
+  if (!info.empty()) info_ = info.substr(0, 384);
+  if (rssi < 0 && sd_ && (!logged_ || millis() - logged_ >= 60000) && clock_->now().is_valid()) {
+    Str line = "RSSI " + std::to_string(rssi);
+    if (snr > -100) line += "  SNR " + std::to_string(snr).substr(0, 5);
+    if (battery_ >= 0) line += "  Battery " + std::to_string(battery_) + "%";
+    if (sd_->log_sample("statistics", line, clock_->timestamp_now())) logged_ = millis();
+  }
+  if (page_ == STATS || page_ == RADIO || page_ == ANTENNA) paint_ = true;
+}
+
+void Controller::read_all() {
+  if (sd_ && sd_->mark_read()) {
+    if (online()) request_("read");
+    refresh_();
+  }
+}
+
+bool Controller::request_(const Str &op, const Str &target, const Str &body) {
+  if ((op == "send" || op == "antenna_start") && !fresh_()) {
+    notice_("Sync stale - not sent");
+    return false;
+  }
+  if (!online() || (op != "read" && (!link_->tcp_connected() || link_->remaining_seconds() != 0))) {
+    notice_("Offline - not sent");
+    return false;
+  }
+  uint32_t now = millis();
+  if (op != "read") {
+    if (last_op_ && now - last_op_ < 2000) {
+      notice_("Please wait");
+      return false;
+    }
+    last_op_ = now;
+    notice_("Requested via HA");
+  }
+  fire_homeassistant_event("esphome.meshcore_cyd", {{"op", op}, {"target", target}, {"body", body}});
+  return true;
+}
+
+void Controller::receive_(const Record &r, bool live) {
+  if (!live) {
+    if (r.key[0]) {
+      if (!reload_ && count_ < 4) rows_[count_++] = r;
+      return;
+    }
+    loading_ = false;
+    if (reload_) {
+      refresh_();
+      return;
+    }
+    if (page_ == THREAD && !offset_ && count_ && on(SCREEN) && !asleep_) {
+      bool unread = false;
+      for (int i = 0; i < count_; ++i) unread |= bool(rows_[i].flags & UNREAD);
+      if (sd_->mark_read(chat_.key) && unread && online()) request_("read", chat_.key);
+    }
+    paint_ = true;
+    return;
+  }
+  if (!(r.flags & (CONTACT | HISTORICAL))) {
+    for (int i = 5; i > 0; --i) packet_[i] = std::move(packet_[i - 1]);
+    packet_[0] = Str(r.sender) + "  " + r.meta;
+    bool incoming = !(r.flags & OUTGOING);
+    bool mention = !node_.empty() && Str(r.text).find(node_) != Str::npos;
+    if (incoming && !(r.flags & MUTED)) {
+      Alert a = mention ? MENTION : (r.flags & FAVORITE) ? STAR : (r.flags & DIRECT) ? DIRECT_MSG : CHANNEL;
+      pulse_.start(a, millis(), value(SPEED), pulses_[a]);
+      if (!quiet_() && (on(r.flags & DIRECT ? WAKE_DM : WAKE_CH) || (mention && on(WAKE_MENTION)))) {
+        last_input_ = millis();
+        toggles_[SCREEN]->turn_on();
+      }
+    } else if (!strncmp(r.meta, "failed", 6)) {
+      notice_("Send failed");
+      pulse_.start(FAILURE, millis(), value(SPEED), pulses_[FAILURE]);
+    }
+  }
+  if (page_ == THREAD && !(r.flags & CONTACT) && !strcmp(chat_.key, r.key)) {
+    if (offset_ || (list_ && lv_obj_get_scroll_bottom(list_) > 10)) {
+      ++offset_;
+      changed_ = true;
+      notice_("New message - tap Latest");
+    } else
+      pending_ = true;
+  } else if ((page_ == CHATS && !(r.flags & CONTACT)) || (page_ == CONTACTS && (r.flags & CONTACT))) {
+    pending_ = true;
+  }
+}
+
+bool Controller::quiet_() {
+  if (!on(QUIET)) return false;
+  auto t = clock_->now();
+  return !t.is_valid() || quiet_time(t.hour, value(START_HOUR), value(END_HOUR));
+}
+
+void Controller::update_light_(uint32_t now) {
+  bool night = quiet_();
+  float v = in_[0]->state;
+  float target = value(BRIGHT);
+  if (on(AUTO_LIGHT) && std::isfinite(v)) {
+    float lo = value(MINIMUM), hi = std::max(lo, value(MAXIMUM));
+    target = lo + (hi - lo) * std::clamp(1.f - v / 3.3f, 0.f, 1.f);
+  }
+  if (night) target = std::min(target, std::max(5.f, value(NIGHT)));
+  level_ += std::clamp((on(SCREEN) ? target : 0) - level_, -6.f, 6.f);
+  out_[0]->set_level(level_ / 100.f);
+
+  uint32_t color = 0;
+  float power = (night ? value(NIGHT) : value(LED_LEVEL)) / 100.f;
+  Alert a = pulse_.current(now);
+  if (a == FAILURE && on(ERRORS))
+    color = pulse_.lit(now) ? colors_[a] : 0;
+  else if (a && a != FAILURE && on(LED))
+    color = pulse_.lit(now) ? colors_[a] : 0;
+  else if (on(LED) && on(PERSIST) && sd_->alert_direct()) {
+    color = colors_[DIRECT_MSG];
+    power *= 0.5f - 0.5f * cosf((now % 4000) * 0.001570796f);
+  } else if (on(LED) && on(PERSIST) && sd_->alert_channel()) {
+    if (now % 8000 < 250) color = colors_[CHANNEL];
+  } else if (on(ERRORS) && !sd_->mounted()) {
+    if (now % 12000 < 600 && now % 12000 % 300 < 150) color = 0xff9700;
+  } else if (on(LINK_ALERT) && !link_->ble_ready() && !link_->remaining_seconds()) {
+    if (link_->connecting()) {
+      color = 0x0040ff;
+      power *= 0.5f - 0.5f * cosf((now % 3000) * 0.002094395f);
+    } else if (now % 5000 < 450)
+      color = 0xff5200;
+  }
+  if (page_ == HARDWARE) {
+    color = now - test_at_ < 1300 ? test_rgb_ : 0;
+    power = 0.20f;
+  }
+  for (int i = 1; i <= 3; i++) out_[i]->set_level(((color >> (24 - i * 8)) & 255) * power / 255.f);
+}
+
+void Controller::notice_(const Str &s) {
+  status_ = s;
+  notice_at_ = millis();
+  if (bar_) header_();
+}
+
+void Controller::loop() {
+  if (!sd_) return;
+  uint32_t now = millis();
+  if (now - tick_ < 40) return;
+  tick_ = now;
+  if (!root_) {
+    update_light_(now);
+    return;
+  }
+  if (lv_display_get_inactive_time(nullptr) < 100) last_input_ = now;
+  if (!asleep_ && on(SCREEN) && now - last_input_ > value(TIMEOUT_S) * 1000) toggles_[SCREEN]->turn_off();
+  if (!on(SCREEN) && !asleep_) {
+    asleep_ = true;
+    shield_ = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(shield_, 320, 240);
+    lv_obj_set_style_bg_opa(shield_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(shield_, 0, 0);
+    lv_obj_set_scrollable(shield_, false);
+    lv_obj_add_event_cb(
+        shield_,
+        [](lv_event_t *e) {
+          auto *self = static_cast<Controller *>(lv_event_get_user_data(e));
+          self->toggles_[SCREEN]->turn_on();
+        },
+        LV_EVENT_RELEASED, this);
+  }
+  if (asleep_ && on(SCREEN)) {
+    asleep_ = false;
+    last_input_ = now;
+    lv_obj_delete(shield_);
+    if (page_ == THREAD && !offset_ && (!list_ || lv_obj_get_scroll_bottom(list_) <= 10)) refresh_();
+  }
+  update_light_(now);
+  if (page_ == HARDWARE && readout_) {
+    char buf[128];
+    snprintf(buf, sizeof buf, "Touch %d, %d    Raw %d, %d\nLight %d mV    Heap %u KiB\nSD  %s", touch_x_,
+             touch_y_, raw_x_, raw_y_, std::isfinite(in_[0]->state) ? int(in_[0]->state * 1000) : -1,
+             unsigned(esp_get_free_heap_size() / 1024), sd_->status());
+    if (strcmp(buf, lv_label_get_text(readout_))) lv_label_set_text(readout_, buf);
+  }
+  if (action_) {
+    int a = action_;
+    action_ = 0;
+    last_input_ = now;
+    handle_(a);
+  }
+  if (now - slow_ >= 1000) {
+    slow_ = now;
+    if (!online() || !link_->tcp_connected()) heartbeat_ = 0;
+    if (testing_ && !fresh_()) {
+      testing_ = false;
+      notice_("Test interrupted - results in RAM");
+    }
+    if (mounted_ != sd_->mounted()) {
+      mounted_ = sd_->mounted();
+      pending_ = true;
+    }
+    if (pending_ && !loading_ && (page_ == CHATS || page_ == CONTACTS || page_ == THREAD)) refresh_();
+    if (bar_) header_();
+    if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD) paint_ = true;
+  }
+  if (paint_ && !asleep_ && lv_display_get_inactive_time(nullptr) > 50) {
+    paint_ = false;
+    draw_();
+  }
+}
+}  // namespace esphome::meshcore_controller

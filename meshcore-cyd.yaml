@@ -1,0 +1,8 @@
+packages:
+  firmware: !include firmware.yaml
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [meshcore_ble_bridge, meshcore_storage, meshcore_controller]

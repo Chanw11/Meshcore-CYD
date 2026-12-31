@@ -1,0 +1,11 @@
+# Development handoff · 0.1.0-dev
+
+Phase 12 software validation and packaging. Physical gates in phases 2–4 and 12 remain open. See [acceptance checklist](docs/testing.md).
+
+- Implemented ESPHome packages, LVGL navigation and keyboard, BLE/TCP transport, takeover, local SD journal and recovery, preference controls, RGB alerts, contacts, messaging, HA sync, dashboard, sampled monitoring and antenna tests.
+- ESPHome 2026.12.3 and IDF 6.1.1 on classic ESP32. USB hardware checks compiled for ST7789V and ILI9341 with network stacks disabled at boot. The connected pasteable ST7789 YAML compiled using temporary test credentials. Build reports 70,062 bytes static RAM and 1,477,465 bytes flash in a 2,031,616-byte slot for the connected profile. Runtime heap and OTA reliability remain unmeasured.
+- Both merged USB images passed esptool bootloader and app checksum verification, app digest and partition checks. Intentionally damaged copies were rejected. Extracted local ZIP contents matched the repository and validated with generated YAML and example secrets in a fresh directory.
+- Previous host suites passed 10 HA simulations, one Python recovery test and three C++ executables. No physical tests or live HA deployment yet. Hardware check is available from Setup or via startup_page: Hardware.
+- HA owns incoming messages. Offline use is cache only. A protocol broker with response correlation and safe replay is required before standalone sending or draining. Active radio configuration, channel writes, contact removal and repeater administration remain in the phone app. Supported ranges, backup, authorization and verified rollback are not established by this adapter.
+- Remaining enhancements include resolved route diagrams, inactivity filters, per-repeater attribution, richer long-term plots and in-screen calibration. Channel tests require decoded channel metadata. No identity-authorized smart home responder is enabled. Archive retention filters visibility without auto-deletion. Read [storage constraints](docs/storage.md) and [HA limitations](docs/home_assistant.md).
+- Next gate is physical CYD bring-up followed by connected testing with private settings. Do not tag stable until physical acceptance passes.
