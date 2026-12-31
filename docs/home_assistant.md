@@ -1,5 +1,7 @@
 # Home Assistant setup
 
+For browser messaging, start with the [ready-made MeshCore Chat sidebar](web-ui.md). This page sets up bidirectional sync with the physical CYD and its optional diagnostics dashboard.
+
 The [MeshCore integration 3.0.11](https://github.com/meshcore-dev/meshcore-ha/tree/35c2266) is the sole MeshCore protocol client. A small local sensor platform in this repository forwards selected public fields and commands. It uses Home Assistant actions and events, opens no socket and needs no extra pip packages. Configure one terminal and companion per adapter. The sample dashboard and scripts assume one MeshCore installation.
 
 ## Install

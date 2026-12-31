@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 
+#include "calibration_math.h"
 #include "esphome/components/api/custom_api_device.h"
 #include "esphome/components/lvgl/lvgl_esphome.h"
 #include "esphome/components/meshcore_ble_bridge/meshcore_ble_bridge.h"
@@ -11,6 +12,8 @@
 #include "esphome/components/switch/switch.h"
 #include "esphome/components/text/text.h"
 #include "esphome/components/time/real_time_clock.h"
+#include "esphome/components/touchscreen/touchscreen.h"
+#include "esphome/core/preferences.h"
 #include "policy.h"
 
 namespace esphome::meshcore_controller {
@@ -49,17 +52,22 @@ enum Page {
   EDIT_REPLY,
   LOG_STATS,
   LOG_TESTS,
-  HARDWARE
+  HARDWARE,
+  CALIBRATE
 };
 
 class Controller final : public Component, public api::CustomAPIDevice {
  public:
   void touch_sample(int x, int y, int raw_x, int raw_y) {
+    touch_down_ = true;
     touch_x_ = x;
     touch_y_ = y;
     raw_x_ = raw_x;
     raw_y_ = raw_y;
   }
+  void touch_release();
+  void bind_touch(touchscreen::Touchscreen &, int rotation, bool calibrate_on_boot);
+  void start_calibration();
   void startup(int index) { page_ = index == 5 ? HARDWARE : Page(index); }
   void patterns(int direct, int channel, int mention, int favorite, int failed) {
     pulses_ = {0, channel, favorite, mention, direct, failed};
@@ -103,6 +111,16 @@ class Controller final : public Component, public api::CustomAPIDevice {
   int touch_x_{-1}, touch_y_{-1}, raw_x_{}, raw_y_{};
   uint32_t test_rgb_{}, test_at_{};
   lv_obj_t *readout_{};
+  touchscreen::Touchscreen *touch_{};
+  ESPPreferenceObject calibration_pref_;
+  TouchCalibration calibration_;
+  void apply_calibration_();
+  void finish_calibration_();
+  CalibrationSamples calibration_samples_{};
+  uint32_t calibration_activity_{};
+  int calibration_step_{};
+  bool touch_down_{};
+
   float level_{};
   uint32_t heartbeat_{}, tick_{}, logged_{}, slow_{}, last_input_{}, notice_at_{}, started_{}, last_op_{};
   bool mounted_{}, asleep_{}, testing_{}, loading_{}, reload_{}, changed_{}, pending_{}, paint_{};

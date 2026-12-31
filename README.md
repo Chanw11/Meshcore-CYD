@@ -22,6 +22,10 @@ For a fresh setup with credentials in the Secrets editor, use the full replaceme
 3. Before replacing the YAML, save your existing API key as api_key and fallback hotspot password as meshcore_cyd_fallback_password in Device Builder's Secrets editor. Add the companion radio and HA values from the example. Keep your existing Wi-Fi secrets. Keep secrets.yaml private. Restrict TCP port 5000 to the HA host. [Example secrets](secrets.example.yaml)
 4. Validate and compile, then flash the CYD by USB. Install the optional HA adapter separately for live chats and touchscreen sends. [Installation](docs/installation.md) · [HA setup](docs/home_assistant.md)
 
+## Use it in a browser
+
+Add MeshCore Chat to Home Assistant for a ready-made sidebar with contacts, channels and message history. It uses the same MeshCore integration as the CYD. [Web UI setup](docs/web-ui.md)
+
 ## Project status
 
 This is an alpha for hardware evaluation. Both display profiles have compiled. Physical testing of touch, BLE pairing, SD durability and OTA remains pending. The touchscreen can browse cached conversations offline. Live messaging requires Home Assistant. [Validation and known limitations](PROJECT_STATUS.md)

@@ -48,6 +48,9 @@ enum Action {
   CHECK_GREEN,
   CHECK_BLUE,
   CHECK_SD,
+  SCROLL_UP,
+  SCROLL_DOWN,
+  CAL_START,
   ITEM = 100,
   REPLY = 150,
   TAKE = 170
@@ -143,31 +146,46 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
 }
 
 void Controller::row_(const Str &s, int action, uint32_t color) {
-  button_(list_, 3, y_, 310, 0, s, action, color);
+  button_(list_, 3, y_, 270, 0, s, action, color);
   y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
 }
 
 void Controller::header_() {
   auto t = clock_->now();
-  Str text = t.is_valid() ? t.strftime("%H:%M") : "--:--";
-  text += "  " + (node_.empty() ? "Companion" : node_.substr(0, 9));
-  text += link_->ble_ready() ? "  B+" : "  B-";
-  text += wifi::global_wifi_component->is_connected() ? " W+" : " W-";
-  text += fresh_() ? " H+" : " H-";
-  text += sd_->mounted() ? " S+" : " S!";
-  if (battery_ >= 0) text += " " + to_string(battery_) + "%";
-  text += "  " + to_string(sd_->unread_direct() + sd_->unread_channel());
+  Str text;
+  const bool wifi_up = wifi::global_wifi_component->is_connected();
+  if ((millis() / 5000) % 2 == 0) {
+    text = link_->ble_ready() ? "BLE OK" : "BLE off";
+    text += wifi_up ? "   WiFi OK" : "   WiFi off";
+    text += fresh_() ? "   HA OK" : "   HA wait";
+    text += sd_->mounted() ? "   SD OK" : "   SD off";
+  } else {
+    char address[64]{};
+    text = wifi_up ? Str("IP ") + network::get_ip_addresses()[0].str_to(address) : "WiFi disconnected";
+    text += "   " + (t.is_valid() ? t.strftime("%H:%M") : "--:--");
+    auto unread = sd_->unread_direct() + sd_->unread_channel();
+    if (unread) text += "   New " + to_string(unread);
+  }
   if (!status_.empty() && millis() - notice_at_ < 3200)
     text = status_;
   else if (changed_)
     text = "New message   /   Tap Latest";
-  lv_label_set_text(bar_, text.c_str());
+  if (strcmp(lv_label_get_text(bar_), text.c_str())) lv_label_set_text(bar_, text.c_str());
 }
 
 void Controller::draw_() {
   int scroll = list_ && !paged(page_) ? lv_obj_get_scroll_y(list_) : 0;
   lv_obj_clean(root_);
   list_ = bar_ = editor_ = counter_ = readout_ = nullptr;
+  if (page_ == CALIBRATE) {
+    const int x = (calibration_step_ & 1) ? CAL_X1 : CAL_X0;
+    const int y = (calibration_step_ & 2) ? CAL_Y1 : CAL_Y0;
+    button_(root_, 40, 87, 240, 64,
+            "Touch calibration  " + to_string(calibration_step_ + 1) + "/4\nTap the green + and lift", 0,
+            TILE);
+    button_(root_, x - 14, y - 14, 28, 28, "+", 0, GREEN);
+    return;
+  }
   if (page_ == HARDWARE) {
     button_(root_, 4, 3, 312, 35, "MeshCore  /  CYD hardware check", 0, GREEN);
     readout_ = lv_label_create(root_);
@@ -201,12 +219,21 @@ void Controller::draw_() {
   list_ = lv_obj_create(root_);
   lv_obj_remove_style_all(list_);
   lv_obj_set_pos(list_, 0, 31);
-  lv_obj_set_size(list_, 320, 169);
+  lv_obj_set_size(list_, 278, 169);
+  lv_obj_set_scroll_elastic(list_, false);
+  lv_obj_set_scroll_momentum(list_, false);
   lv_obj_set_scroll_dir(list_, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_AUTO);
   y_ = 0;
   auto tool = [&](int slot, const Str &s, int a, uint32_t color = TILE) {
     button_(root_, slot * 79 + 3, 31, 76, 35, s, a, color);
+  };
+  auto arrows = [&]() {
+    lv_obj_update_layout(list_);
+    if (lv_obj_get_scroll_y(list_) + lv_obj_get_scroll_bottom(list_) <= 0) return;
+    int y = lv_obj_get_y(list_);
+    button_(root_, 280, y, 38, 38, LV_SYMBOL_UP, SCROLL_UP);
+    button_(root_, 280, y + lv_obj_get_height(list_) - 38, 38, 38, LV_SYMBOL_DOWN, SCROLL_DOWN);
   };
   if (paged(page_)) {
     tool(0,
@@ -242,7 +269,7 @@ void Controller::draw_() {
           bool out = r.flags & OUTGOING;
           Str s = Str(out ? "You" : r.sender) + "   " + stamp(r.ts);
           if (out) s += "  " + Str(r.meta).substr(0, Str(r.meta).find(' '));
-          button_(list_, out ? 48 : 4, y_, 264, 0, s + "\n" + r.text, ITEM + i, out ? GREEN : TILE);
+          button_(list_, out ? 32 : 4, y_, 240, 0, s + "\n" + r.text, ITEM + i, out ? GREEN : TILE);
           y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
         } else if (page_ >= LOG_STATS)
           row_(stamp(r.ts) + "\n" + r.text);
@@ -253,7 +280,7 @@ void Controller::draw_() {
           if (r.flags & MUTED) s += "[M] ";
           s += display_name(r) + "  " + (page_ == CHATS ? stamp(r.ts) : Str(r.sender));
           if (page_ == CHATS) s += "\n" + Str(r.sender) + ": " + r.text;
-          button_(list_, 3, y_, 310, 46, s, ITEM + i, r.flags & UNREAD ? GREEN : TILE);
+          button_(list_, 3, y_, 270, 46, s, ITEM + i, r.flags & UNREAD ? GREEN : TILE);
           y_ += 50;
         }
       }
@@ -267,6 +294,7 @@ void Controller::draw_() {
       lv_obj_update_layout(list_);
       lv_obj_scroll_to_y(list_, lv_obj_get_scroll_bottom(list_), LV_ANIM_OFF);
     }
+    arrows();
     return;
   }
   if (page_ > SETTINGS) row_("Back", BACK);
@@ -291,6 +319,7 @@ void Controller::draw_() {
       row_("Restart terminal", RESTART, RED);
       break;
     case DISPLAY:
+      row_("Calibrate touch", CAL_START, GREEN);
       toggle(AUTO_LIGHT);
       number(BRIGHT);
       number(MINIMUM);
@@ -358,8 +387,9 @@ void Controller::draw_() {
     case STATS:
     case RADIO:
       if (page_ == RADIO) row_("Configure using phone takeover", NAV + PHONE, GREEN);
-      row_((node_.empty() ? "Companion" : node_) + "   " + (battery_ < 0 ? "" : to_string(battery_) + "%") + "\n" +
-           (rssi_ ? db(rssi_) : "--") + "    SNR " + (snr_ > -100 ? to_string(snr_).substr(0, 5) : "--"));
+      row_((node_.empty() ? "Companion" : node_) + "   " + (battery_ < 0 ? "" : to_string(battery_) + "%") +
+           "\n" + (rssi_ ? db(rssi_) : "--") + "    SNR " +
+           (snr_ > -100 ? to_string(snr_).substr(0, 5) : "--"));
       if (!fresh_()) row_("Offline / cached values", 0, RED);
       row_(info_.empty() ? "Waiting for HA radio data" : info_);
       row_("Request statistics", UPDATE);
@@ -389,7 +419,7 @@ void Controller::draw_() {
           int height = std::clamp((val + 145) / 2, 2, 60);
           auto *bar = lv_obj_create(list_);
           lv_obj_remove_style_all(bar);
-          lv_obj_set_pos(bar, 8 + i * 12, y_ + 60 - height);
+          lv_obj_set_pos(bar, 8 + i * 11, y_ + 60 - height);
           lv_obj_set_size(bar, 9, height);
           lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
           lv_obj_set_style_bg_color(bar, lv_color_hex(0x47E19A), 0);
@@ -437,6 +467,7 @@ void Controller::draw_() {
       break;
   }
   if (scroll > 0) lv_obj_scroll_to_y(list_, scroll, LV_ANIM_OFF);
+  arrows();
 }
 
 void Controller::compose_() {
@@ -539,6 +570,16 @@ void Controller::handle_(int a) {
     case CHECK_BLUE:
       test_rgb_ = a == CHECK_RED ? 0xff0000 : a == CHECK_GREEN ? 0x00ff00 : 0x0000ff;
       test_at_ = millis();
+      break;
+    case CAL_START:
+      start_calibration();
+      break;
+    case SCROLL_UP:
+    case SCROLL_DOWN:
+      if (list_) {
+        int step = std::max(30, int(lv_obj_get_height(list_)) - 25);
+        lv_obj_scroll_by_bounded(list_, 0, a == SCROLL_UP ? step : -step, LV_ANIM_OFF);
+      }
       break;
     case CHECK_SD:
       if (sd_->mounted()) sd_->self_test();

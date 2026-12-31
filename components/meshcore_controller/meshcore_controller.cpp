@@ -231,7 +231,8 @@ void Controller::loop() {
     return;
   }
   if (lv_display_get_inactive_time(nullptr) < 100) last_input_ = now;
-  if (!asleep_ && on(SCREEN) && now - last_input_ > value(TIMEOUT_S) * 1000) toggles_[SCREEN]->turn_off();
+  if (page_ != CALIBRATE && !asleep_ && on(SCREEN) && now - last_input_ > value(TIMEOUT_S) * 1000)
+    toggles_[SCREEN]->turn_off();
   if (!on(SCREEN) && !asleep_) {
     asleep_ = true;
     shield_ = lv_obj_create(lv_layer_top());
@@ -259,7 +260,9 @@ void Controller::loop() {
     snprintf(buf, sizeof buf, "Touch %d, %d    Raw %d, %d\nLight %d mV    Heap %u KiB\nSD  %s", touch_x_,
              touch_y_, raw_x_, raw_y_, std::isfinite(in_[0]->state) ? int(in_[0]->state * 1000) : -1,
              unsigned(esp_get_free_heap_size() / 1024), sd_->status());
-    if (strcmp(buf, lv_label_get_text(readout_))) lv_label_set_text(readout_, buf);
+    Str text = buf;
+    if (millis() - notice_at_ < 5000 && !status_.empty()) text = status_;
+    if (strcmp(text.c_str(), lv_label_get_text(readout_))) lv_label_set_text(readout_, text.c_str());
   }
   if (action_) {
     int a = action_;
@@ -282,7 +285,12 @@ void Controller::loop() {
     if (bar_) header_();
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD) paint_ = true;
   }
-  if (paint_ && !asleep_ && lv_display_get_inactive_time(nullptr) > 50) {
+  if (page_ == CALIBRATE && !touch_down_ && now - calibration_activity_ > 45000) {
+    apply_calibration_();
+    go_(HARDWARE);
+    notice_("Calibration timed out");
+  }
+  if (paint_ && !touch_down_ && !asleep_ && lv_display_get_inactive_time(nullptr) > 50) {
     paint_ = false;
     draw_();
   }

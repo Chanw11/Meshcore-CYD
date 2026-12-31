@@ -9,3 +9,5 @@
 - Added a live hardware check, pasteable Device Builder packaging and offline USB image verifier.
 - Added a public GitHub-backed Device Builder configuration with a pinned package and external components.
 - Renamed BLE settings and status entities to use model-neutral companion terminology.
+- Added four-point touch calibration, fixed scroll arrows and alternating connection and IP readouts.
+- Documented the ready-made MeshCore Chat sidebar and how it shares the Home Assistant bridge.

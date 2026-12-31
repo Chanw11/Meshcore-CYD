@@ -40,3 +40,10 @@ The two **CYD-*-USB.factory.bin** files are merged test images for a classic ESP
 Use a USB data cable and a compatible ESPHome Web browser. Connect to the CYD serial port, choose Install and select one factory image. A manual loader must write the merged file at offset 0x0. Never use an OTA file at this offset. This USB image is for the CYD. If the panel is blank or distorted after a successful boot, check the other controller profile via USB. Stop if neither works and identify the actual panel.
 
 Expect a hardware check with live touch coordinates, raw ADC readings, free heap, SD status and three colored buttons. Press each for a short LED test. Keyboard opens a local quick-reply editor. Open chats explores the offline UI. Return via Setup â†’ Hardware check. The first touch after sleep only wakes the screen. With a backed-up FAT32 card, the SD write test uses a scratch file as described in [storage](storage.md). An empty inbox and disconnected status are expected on this build.
+
+
+## Read the status bar
+
+The bar alternates between connection names and the CYD IP address. Tap it for details. HA wait means the CYD has yet to receive a recent sync update from the HA adapter. SD off means the card is absent, unmounted or unreadable.
+
+Older builds display B for Bluetooth, W for Wi-Fi, H for Home Assistant sync and S for storage. A plus means ready. A minus or exclamation mark means unavailable.

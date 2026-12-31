@@ -1,3 +1,4 @@
+#include "../components/meshcore_controller/calibration_math.h"
 #include "../components/meshcore_controller/policy.h"
 #include <cassert>
 using namespace esphome::meshcore_controller;
@@ -26,6 +27,27 @@ int main() {
   assert(p.current(now+1801)==NONE);
   p.start(STAR, now+2000, 300, 4);
   assert(p.lit(now+2900) && !p.lit(now+3050) && p.current(now+3200)==NONE);
+  for (int swap = 0; swap < 2; ++swap) {
+    for (int mirror_x = 0; mirror_x < 2; ++mirror_x) {
+      for (int mirror_y = 0; mirror_y < 2; ++mirror_y) {
+        CalibrationSamples points{};
+        for (int i = 0; i < 4; ++i) {
+          int x = i & 1 ? CAL_X1 : CAL_X0;
+          int y = i & 2 ? CAL_Y1 : CAL_Y0;
+          points[i][swap] = 200 + (mirror_x ? 319 - x : x) * 3600 / 319;
+          points[i][1-swap] = 300 + (mirror_y ? 239 - y : y) * 3400 / 239;
+        }
+        TouchCalibration fitted;
+        assert(fit_calibration(points, 90, fitted));
+        assert(fitted.swap == swap && fitted.mirror_x == mirror_x && fitted.mirror_y == mirror_y);
+        assert(std::abs(fitted.x_min - 200) <= 2 && std::abs(fitted.x_max - 3800) <= 2);
+        assert(std::abs(fitted.y_min - 300) <= 2 && std::abs(fitted.y_max - 3700) <= 2);
+        assert(!fitted.valid(270));
+        points[3] = points[0];
+        assert(!fit_calibration(points, 90, fitted));
+      }
+    }
+  }
   Signal s;
   for(int i=0;i<30;i++) s.add(-110+i);
   assert(s.low==-110 && s.high==-81 && s.count==30 && s.samples[5]==-81);

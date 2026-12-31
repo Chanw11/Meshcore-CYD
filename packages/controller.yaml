@@ -36,6 +36,14 @@ esphome:
              id(pref_wake_mention),
              id(pref_quiet_hours),
              id(pref_wake_channel)});
+      - lambda: id(terminal).bind_touch(*id(panel_touch), ${rotation}, ${touch_calibrate_on_boot});
+
+button:
+  - platform: template
+    name: Calibrate touch
+    on_press:
+      - lambda: id(terminal).start_calibration();
+
 api:
   actions:
     - action: message
