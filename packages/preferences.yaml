@@ -131,6 +131,20 @@ switch:
     id: pref_wake_channel
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    name: Dark mode
+    id: pref_dark
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    name: Invert panel colors
+    id: pref_invert
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: id(panel_display).set_invert_colors(true);
+    on_turn_off:
+      - lambda: id(panel_display).set_invert_colors(false);
 text:
   - platform: template
     name: Custom reply

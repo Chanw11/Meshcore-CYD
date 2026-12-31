@@ -35,6 +35,7 @@ void MeshCoreBLEBridge::close_tcp_() {
 void MeshCoreBLEBridge::reset_ble_() {
   close_tcp_();
   radio_.reset();
+  pause_pending_ = false;
   was_tcp_ = ha_contacts_ = false;
   ha_pending_ = 0;
   handshake_ = authenticated_ = verifying_ = subscribing_ = ready_ = writing_ = false;
@@ -43,12 +44,13 @@ void MeshCoreBLEBridge::reset_ble_() {
 }
 
 bool MeshCoreBLEBridge::set_local_only(bool value) {
-  if (local_only_ == value) return true;
-  if (writing_ || radio_.busy() || ha_pending_ || !frame_.empty()) return false;
-  if (value) {
-    if (link_.connected() && (!link_.flush_tx() || millis() - link_.last_io() < 500)) return false;
-    close_tcp_();
+  // Reserve the next command boundary. Passive notifications can keep
+  // last_io() fresh indefinitely, even with no HA command outstanding.
+  if (value && !local_only_ && link_.connected()) {
+    pause_pending_ = true;
+    pause_since_ = millis();
   }
+  if (!value) pause_pending_ = false;
   local_only_ = value;
   return true;
 }
@@ -114,6 +116,22 @@ void MeshCoreBLEBridge::loop() {
   if (writing_ && now - write_started_ >= 10000)
     return retry_("GATT write timeout");
   if (radio_.expired(now)) return retry_("Local command timeout");
+  if (pause_pending_) {
+    // Stop taking new HA requests, finish any partial frame and drain replies.
+    if (link_.connected()) {
+      switch (pause_step(writing_, !frame_.empty(), ha_pending_ != 0, link_.flush_tx(), now - pause_since_)) {
+        case PauseStep::RECONNECT:
+          return retry_("Reconnecting BLE to isolate unfinished TCP request");
+        case PauseStep::FINISH_FRAME:
+          return read_command_();
+        case PauseStep::WAIT:
+          return;
+        case PauseStep::TAKE_CONTROL:
+          break;
+      }
+    }
+    pause_pending_ = false;
+  }
   const bool accept = !local_only_ && network::is_connected();
   if (!accept && link_.connected()) close_tcp_();
   if (!accept) listener_.close();
@@ -193,6 +211,7 @@ void MeshCoreBLEBridge::notification_(const uint8_t *data, size_t len) {
   radio_.receive(data, len, millis());
   if (!link_.connected()) return;
   const uint8_t code = data[0];
+  if (pause_pending_ && code < 0x80) pause_since_ = millis();
   if (code < 0x80 && ha_pending_ && !(ha_contacts_ && (code == 2 || code == 3))) {
     --ha_pending_;
     if (code == 4 || code == 1) ha_contacts_ = false;

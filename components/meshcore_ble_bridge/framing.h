@@ -13,6 +13,15 @@ static constexpr size_t HEADER_SIZE = 3;
 
 inline bool usable_mtu(uint16_t mtu) { return mtu >= FRAME_LIMIT + 3 && mtu <= 517; }
 
+enum class PauseStep { TAKE_CONTROL, WAIT, FINISH_FRAME, RECONNECT };
+
+inline PauseStep pause_step(bool writing, bool partial, bool pending, bool flushed, uint32_t elapsed) {
+  if (!writing && !partial && !pending && flushed) return PauseStep::TAKE_CONTROL;
+  if (elapsed >= 15000) return PauseStep::RECONNECT;
+  if (partial && !writing) return PauseStep::FINISH_FRAME;
+  return PauseStep::WAIT;
+}
+
 class FrameReader {
  public:
   // Read exactly one header or payload. Extra frames wait in the socket until

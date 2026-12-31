@@ -35,7 +35,7 @@ esphome:
              id(pref_wake_direct),
              id(pref_wake_mention),
              id(pref_quiet_hours),
-             id(pref_wake_channel)});
+             id(pref_wake_channel), id(pref_dark), id(pref_invert)});
       - lambda: id(terminal).bind_touch(id(cyd_lv_touch).get_drv(), ${rotation});
 
 button:

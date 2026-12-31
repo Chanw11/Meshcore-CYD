@@ -149,6 +149,13 @@ static void test_radio() {
 
 int main() {
   test_radio();
+  assert(pause_step(false, false, false, true, 0) == PauseStep::TAKE_CONTROL);
+  assert(pause_step(true, true, true, true, 2) == PauseStep::WAIT);
+  assert(pause_step(false, true, false, true, 10) == PauseStep::FINISH_FRAME);
+  assert(pause_step(false, false, true, true, 14999) == PauseStep::WAIT);
+  assert(pause_step(false, false, false, false, 100) == PauseStep::WAIT);
+  assert(pause_step(false, false, true, true, 15000) == PauseStep::RECONNECT);
+  assert(pause_step(false, false, false, true, 15000) == PauseStep::TAKE_CONTROL);
   for (size_t n = 1; n <= FRAME_LIMIT; ++n) {
     uint8_t data[FRAME_LIMIT]{}, wire[HEADER_SIZE + FRAME_LIMIT]{};
     for (size_t i = 0; i < n; ++i)

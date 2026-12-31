@@ -23,3 +23,5 @@ Alpha.8 adds the Home Assistant OS updater using local Device Builder ingress an
 The SD archive retains messages, preferences, contacts and signal logs. Shared history is limited to observed traffic, eight replay frames and optional per-chat import. No destructive database migration or background deletion.
 
 Alpha.10 defaults to dark portrait and Eastern time. Final ESP32 build used 1,600,329 bytes flash and 74,194 bytes static RAM. Alternate landscape source generation and host tests passed. Physical viewing, calibration, one-send HA handoff and OTA remain pending.
+
+Alpha.11 adds queued TCP handoff and persistent dark mode and panel inversion switches. Default build passed with 21% OTA space free. Alternate panel passed code generation. Handoff unit tests passed. Live BLE recovery, panel polarity and OTA need device verification.

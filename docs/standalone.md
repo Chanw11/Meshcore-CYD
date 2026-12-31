@@ -5,7 +5,7 @@
 In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.10
+  meshcore_cyd_release: v0.1.0-alpha.11
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Calibrate once on the new build. No HA files or updater are required.
@@ -14,7 +14,7 @@ Save, validate, then **Install → Wirelessly**. This includes the scrolling fix
 
 Open Channels, tap Find, enter the channel name, and choose a result. The list searches saved companion channels. Configure new channel keys on the companion. The three most recent search terms appear as shortcuts until restart.
 
-Tap Write, enter the message and tap Send. If HA holds TCP and the adapter heartbeat is missing, choose Pause HA & send. The CYD asks the radio to initialize, attempts the message once and reopens TCP access after the command. Allow time for HA to reconnect. Back to draft cancels before submission. A busy radio or timeout preserves the draft. Check the thread for radio acceptance before trying again.
+Tap Write, enter the message and tap Send. If HA holds TCP and the adapter heartbeat is missing, choose Pause HA & send. The CYD asks the radio to initialize, attempts the message once and reopens TCP access after the command. Allow time for HA to reconnect. Back to draft cancels before submission. The progress screen shows the current stage and elapsed seconds. While waiting for HA, the bridge finishes pending replies and pauses new commands. After 15 seconds without a required response it reconnects BLE before starting a fresh session. Any send already in flight from HA can have an unknown result. A 60-second timeout before submission returns to the saved draft. Check the thread for radio acceptance before trying again.
 
 ## Verify Public and #test
 

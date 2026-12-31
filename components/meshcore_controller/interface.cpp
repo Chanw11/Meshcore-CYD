@@ -65,7 +65,7 @@ const char *groups[] = {"All", "Favorites", "companion", "repeater", "room", "se
 const char *chat_types[] = {"All", "Favorites", "Direct", "Channels", "Unread", "Pinned", "Muted"};
 const char *toggle_names[] = {"Screen",       "Auto brightness", "Message LED", "Persistent unread",
                               "Link warning", "Error alert",     "Wake direct", "Wake mention",
-                              "Quiet hours",  "Wake channel"};
+                              "Quiet hours",  "Wake channel", "Dark mode", "Invert colors"};
 const char *number_names[] = {"Brightness", "Timeout (s)", "LED brightness", "Night brightness", "Minimum",
                               "Maximum",    "Quiet start", "Quiet end",      "Pulse (ms)"};
 Str stamp(uint32_t ts) {
@@ -120,13 +120,22 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
   lv_obj_set_pos(b, x, y);
   lv_obj_set_size(b, w, h);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  const bool neutral = fill == TILE || fill == 0x192D30 || fill == 0x101418;
+  const bool dark = on(DARK_MODE);
+  if (neutral) {
+    fill = dark ? 0x000000 : 0xFFFFFF;
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(dark ? 0x424B54 : 0xABB3BA), 0);
+  }
   lv_obj_set_style_bg_color(b, lv_color_hex(fill), 0);
   // Rows retain their normal color when a press becomes a drag.
   if (parent != list_) lv_obj_set_style_bg_color(b, lv_color_hex(0x23855F), LV_STATE_PRESSED);
   lv_obj_set_style_radius(b, 8, 0);
-  lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(neutral && !dark ? 0x101820 : 0xFFFFFF), 0);
+  if (parent != list_) lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), LV_STATE_PRESSED);
   lv_obj_set_scrollable(b, false);
   auto *l = lv_label_create(b);
+  lv_obj_set_style_text_color(l, lv_color_hex(neutral && !dark ? 0x101820 : 0xFFFFFF), 0);
   lv_label_set_text(l, label.c_str());
   lv_obj_set_width(l, w - 10);
   lv_obj_set_style_text_align(l, parent != list_ && w < 200 ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
@@ -206,7 +215,9 @@ void Controller::draw_() {
   const int w = width_(), h = height_();
   int scroll = list_ && !paged(page_) ? lv_obj_get_scroll_y(list_) : 0;
   lv_obj_clean(root_);
-  lv_obj_set_style_bg_color(root_, lv_color_hex(0), 0);
+  drawn_dark_ = on(DARK_MODE);
+  lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(root_, lv_color_hex(drawn_dark_ ? 0 : 0xE7EDF2), 0);
   list_ = bar_ = editor_ = counter_ = readout_ = nullptr;
   if (page_ == CALIBRATE) {
     const int x = (calibration_step_ & 1) ? w - 25 : CAL_X0;
@@ -224,7 +235,7 @@ void Controller::draw_() {
     lv_obj_set_pos(readout_, 10, 46);
     lv_obj_set_width(readout_, w - 20);
     lv_obj_set_style_text_line_space(readout_, 4, 0);
-    lv_obj_set_style_text_color(readout_, lv_color_hex(0xD1F2EB), 0);
+    lv_obj_set_style_text_color(readout_, lv_color_hex(drawn_dark_ ? 0xD1F2EB : 0x101820), 0);
     lv_label_set_text(readout_, "Reading sensors...");
     button_(root_, 4, h - 129, w / 3 - 6, 38, "Red", CHECK_RED, 0xB02139);
     button_(root_, w / 3 + 2, h - 129, w / 3 - 6, 38, "Green", CHECK_GREEN, 0x008A44);
@@ -241,7 +252,9 @@ void Controller::draw_() {
   }
   if (page_ == SEND_PROMPT || page_ == SENDING) {
     button_(root_, 6, 6, w - 12, 42, display_name(chat_), 0, TILE);
-    button_(root_, 6, 52, w - 12, 50, page_ == SENDING ? "Connecting to radio..." :
+    button_(root_, 6, 52, w - 12, 50, page_ == SENDING ?
+            (Str(link_->pausing() ? "Waiting for HA" : !link_->ble_ready() ? "Reconnecting BLE" : "Starting radio") +
+             "  " + to_string((millis() - send_start_) / 1000) + "s") :
             "Pause HA for one send?\nHA access resumes after.", 0, TILE);
     button_(root_, 6, 106, w - 12, 42, draft_, 0, TILE);
     if (page_ == SEND_PROMPT) button_(root_, 6, h - 86, w - 12, 39, "Pause HA & send", OK, GREEN);
@@ -396,6 +409,8 @@ void Controller::draw_() {
   };
   switch (page_) {
     case MORE_MENU:
+      toggle(DARK_MODE);
+      toggle(INVERT_PANEL);
       row_("Network activity", NAV + ACTIVITY, GREEN);
       row_("Contacts", NAV + CONTACTS);
       row_("Mesh & radio", NAV + MESH);
@@ -416,6 +431,8 @@ void Controller::draw_() {
       row_("Restart terminal", RESTART, RED);
       break;
     case DISPLAY:
+      toggle(DARK_MODE);
+      toggle(INVERT_PANEL);
       row_("Calibrate touch", CAL_START, GREEN);
       toggle(AUTO_LIGHT);
       number(BRIGHT);
@@ -449,6 +466,9 @@ void Controller::draw_() {
       break;
     }
     case NETWORK: {
+#ifdef ESPHOME_PROJECT_VERSION
+      row_("CYD " ESPHOME_PROJECT_VERSION);
+#endif
       char address[64]{};
       row_(Str(link_->ble_ready() ? "BLE connected  " : "BLE offline  ") + db(in_[2]->state) +
            (link_->tcp_connected() ? "\nTCP client connected" : "\nTCP waiting"));
@@ -647,7 +667,7 @@ void Controller::compose_() {
   button_(root_, w - 68, 1, 65, 35, page_ == SEARCH_EDIT ? "Find" : page_ == RENAME_EDIT ? "Next" :
           page_ == EDIT_REPLY ? "Save" : "Send", SUBMIT, GREEN);
   counter_ = lv_label_create(root_);
-  lv_obj_set_style_text_color(counter_, lv_color_hex(0x71E1AD), 0);
+  lv_obj_set_style_text_color(counter_, lv_color_hex(drawn_dark_ ? 0x71E1AD : 0x00594B), 0);
   lv_obj_set_pos(counter_, 72, 10);
   int top = 38;
   if (h > w) {
@@ -672,11 +692,11 @@ void Controller::compose_() {
   lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
   lv_obj_set_style_pad_all(kb, 2, 0);
   lv_obj_set_style_pad_gap(kb, 2, 0);
-  lv_obj_set_style_bg_color(editor_, lv_color_hex(TILE), 0);
-  lv_obj_set_style_text_color(editor_, lv_color_hex(0xffffff), 0);
-  lv_obj_set_style_bg_color(kb, lv_color_hex(0), 0);
-  lv_obj_set_style_bg_color(kb, lv_color_hex(0x252A32), LV_PART_ITEMS);
-  lv_obj_set_style_text_color(kb, lv_color_hex(0xffffff), LV_PART_ITEMS);
+  lv_obj_set_style_bg_color(editor_, lv_color_hex(drawn_dark_ ? 0x000000 : 0xFFFFFF), 0);
+  lv_obj_set_style_text_color(editor_, lv_color_hex(drawn_dark_ ? 0xffffff : 0x101820), 0);
+  lv_obj_set_style_bg_color(kb, lv_color_hex(drawn_dark_ ? 0 : 0xE7EDF2), 0);
+  lv_obj_set_style_bg_color(kb, lv_color_hex(drawn_dark_ ? 0x12161B : 0xFFFFFF), LV_PART_ITEMS);
+  lv_obj_set_style_text_color(kb, lv_color_hex(drawn_dark_ ? 0xffffff : 0x101820), LV_PART_ITEMS);
   lv_keyboard_set_textarea(kb, editor_);
   lv_obj_add_event_cb(
       kb, [](lv_event_t *e) { static_cast<Controller *>(lv_event_get_user_data(e))->action_ = BACK; },
@@ -1019,11 +1039,8 @@ void Controller::handle_(int a) {
       break;
     case OK:
       if (page_ == SEND_PROMPT) {
-        if (!link_->set_local_only(true)) {
-          go_(COMPOSE);
-          send_error_ = "Radio busy";
-          break;
-        }
+        resume_tcp_ = false;
+        link_->set_local_only(true);
         send_start_ = millis();
         go_(SENDING);
         break;

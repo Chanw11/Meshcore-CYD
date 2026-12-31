@@ -29,7 +29,8 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   bool tcp_connected() const { return link_.connected(); }
   void on_event(Companion::Observer callback) { radio_.observer = std::move(callback); }
   void can_receive(std::function<bool()> callback) { radio_.can_receive = std::move(callback); }
-  bool local_ready() const { return ready_ && !tcp_connected() && !was_tcp_ && radio_.ready(); }
+  bool local_ready() const { return ready_ && !tcp_connected() && !was_tcp_ && radio_.ready() && !radio_.busy() && !writing_; }
+  bool pausing() const { return pause_pending_; }
   bool local_only() const { return local_only_; }
   bool set_local_only(bool value);
   bool send_text(const std::string &target, const std::string &body, uint32_t stamp) {
@@ -57,7 +58,8 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   socket::TcpClientLink link_;
   FrameReader frame_;
   Companion radio_;
-  uint32_t idle_since_{};
+  uint32_t idle_since_{}, pause_since_{};
+  bool pause_pending_{};
   uint16_t ha_pending_{};
   bool local_only_{}, was_tcp_{}, ha_contacts_{};
   PhoneRelease release_;

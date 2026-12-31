@@ -318,13 +318,14 @@ void Controller::loop() {
     if (millis() - notice_at_ < 5000 && !status_.empty()) text = status_;
     if (strcmp(text.c_str(), lv_label_get_text(readout_))) lv_label_set_text(readout_, text.c_str());
   }
+  if (drawn_dark_ != on(DARK_MODE) && !editor_) paint_ = true;
   if (resume_tcp_ && link_->set_local_only(false)) resume_tcp_ = false;
   if (page_ == SENDING && !action_) {
-    if (now - send_start_ > 30000 || !link_->ble_ready()) {
+    if (now - send_start_ > 60000) {
       resume_tcp_ = true;
       go_(COMPOSE);
       send_error_ = "Timed out";
-    } else if (link_->local_ready()) {
+    } else if (link_->local_ready() && link_->local_only()) {
       // Never retry after issuing a send. The bridge holds TCP until the
       // staged command and its response have finished.
       bool sent = request_("send", draft_key_, draft_);
@@ -355,6 +356,7 @@ void Controller::loop() {
     }
     if (pending_ && !loading_ && page_ != COMPOSE && page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
     if (bar_) header_();
+    if (page_ == SENDING) paint_ = true;
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD ||
         page_ == RADIO || page_ == MESH) paint_ = true;
   }

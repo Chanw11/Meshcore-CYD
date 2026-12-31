@@ -22,10 +22,10 @@ using Bridge = meshcore_ble_bridge::MeshCoreBLEBridge;
 using Outputs = std::array<output::FloatOutput *, 4>;
 using Inputs = std::array<sensor::Sensor *, 4>;
 using Settings = std::array<number::Number *, 9>;
-using Toggles = std::array<switch_::Switch *, 10>;
+using Toggles = std::array<switch_::Switch *, 12>;
 using Str = std::string;
 enum Setting { BRIGHT, TIMEOUT_S, LED_LEVEL, NIGHT, MINIMUM, MAXIMUM, START_HOUR, END_HOUR, SPEED };
-enum Toggle { SCREEN, AUTO_LIGHT, LED, PERSIST, LINK_ALERT, ERRORS, WAKE_DM, WAKE_MENTION, QUIET, WAKE_CH };
+enum Toggle { SCREEN, AUTO_LIGHT, LED, PERSIST, LINK_ALERT, ERRORS, WAKE_DM, WAKE_MENTION, QUIET, WAKE_CH, DARK_MODE, INVERT_PANEL };
 enum Page {
   CHATS,
   CONTACTS,
@@ -131,6 +131,7 @@ class Controller final : public Component, public api::CustomAPIDevice {
   Signal signal_;
   MirrorWindow mirrors_;
   Activity activity_;
+  bool drawn_dark_{true};
   bool channel_search_{}, resume_tcp_{};
   uint32_t send_start_{};
   Str channel_query_, recent_search_[3], send_error_;

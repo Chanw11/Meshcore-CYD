@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.11
+
+- Wait for a TCP command boundary during a one-send pause. Handle partial frames, continuous passive traffic and stale reply counters. Show progress and preserve the draft on timeout.
+- Add persistent Dark mode and Invert colors controls under More. Use black surfaces and explicit label colors. Show the installed firmware version when tapping the clock.
+
 ## 0.1.0-alpha.10
 
 - Default to portrait with a black background, dark keyboard, three navigation tabs and orientation-aware calibration.
