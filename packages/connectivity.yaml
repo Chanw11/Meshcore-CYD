@@ -8,8 +8,6 @@ wifi:
   reboot_timeout: 0s
 
 api:
-  encryption:
-    key: !secret api_key
   reboot_timeout: 0s
   homeassistant_services: true
 

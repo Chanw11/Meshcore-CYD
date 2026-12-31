@@ -1,6 +1,6 @@
 # Replace your entire device YAML with this file in ESPHome Device Builder.
 # Save the keys from secrets.example.yaml in Device Builder's Secrets editor.
-# For an existing device, copy its API key and fallback hotspot password there first.
+# For an existing device with generated credentials, use device-builder-add-on.yaml instead.
 # The GitHub package supplies the device, board, Wi-Fi, API and OTA configuration.
 substitutions:
   panel: ESP32-2432S028-7789
@@ -9,12 +9,16 @@ substitutions:
 packages:
   meshcore_cyd:
     url: https://github.com/Chanw11/Meshcore-CYD
-    ref: v0.1.0-alpha.1
+    ref: v0.1.0-alpha.2
     files: [firmware.yaml]
 
 external_components:
-  - source: github://Chanw11/Meshcore-CYD@v0.1.0-alpha.1
+  - source: github://Chanw11/Meshcore-CYD@v0.1.0-alpha.2
     components: [meshcore_ble_bridge, meshcore_storage, meshcore_controller]
+
+api:
+  encryption:
+    key: !secret api_key
 
 # Keep the fallback hotspot and captive portal from the generic ESP32 setup.
 wifi:

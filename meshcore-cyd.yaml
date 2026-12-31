@@ -6,3 +6,7 @@ external_components:
       type: local
       path: components
     components: [meshcore_ble_bridge, meshcore_storage, meshcore_controller]
+
+api:
+  encryption:
+    key: !secret api_key
