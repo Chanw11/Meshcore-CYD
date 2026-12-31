@@ -1,4 +1,10 @@
-# Optional Home Assistant package. Install with MeshCore CYD firmware alpha.6 or later.
+# Optional Home Assistant OS package. Install custom_components/meshcore_cyd_updater first.
+# Defaults match the standard ESPHome app and meshcore-cyd.yaml device file.
+meshcore_cyd_updater:
+  addon_slug: 5c53de3b_esphome
+  configuration: meshcore-cyd.yaml
+  version_entity: sensor.meshcore_cyd_firmware_version
+
 rest:
   - resource: "https://api.github.com/repos/Chanw11/Meshcore-CYD/releases?per_page=100"
     headers:
@@ -39,5 +45,8 @@ template:
         release_url: >-
           https://github.com/Chanw11/Meshcore-CYD/releases/tag/{{ states('sensor.meshcore_cyd_github_release') }}
         release_summary: >-
-          In ESPHome Device Builder, set meshcore_cyd_release to
-          {{ states('sensor.meshcore_cyd_github_release') }}, then choose Install and Wirelessly.
+          Install asks your ESPHome Device Builder to build and flash this release with your existing settings.
+        install:
+          action: meshcore_cyd_updater.install
+          data:
+            release: "{{ states('sensor.meshcore_cyd_github_release') }}"

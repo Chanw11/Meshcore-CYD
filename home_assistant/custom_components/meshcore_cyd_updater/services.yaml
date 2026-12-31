@@ -1,0 +1,10 @@
+install:
+  name: Install MeshCore CYD release
+  description: Build and install a published release for the configured CYD using ESPHome Device Builder.
+  fields:
+    release:
+      name: GitHub release tag
+      required: true
+      example: v0.1.0-alpha.8
+      selector:
+        text:

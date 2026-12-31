@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.1.0-dev Â· Unreleased
+## 0.1.0-alpha.8
+
+- Added administrator-initiated Home Assistant installs via the local ESPHome Device Builder app.
+- Removed pressed colors from scrollable rows to prevent a flash of color when starting a drag.
+
+## Earlier alpha releases
 
 - Integrated authenticated MeshCore BLE, one trusted TCP client, phone takeover and encrypted ESPHome API and OTA.
 - Added LVGL terminal, filtered contacts and conversations, bounded SD archive, recovery tools, screen controls and configurable notifications.

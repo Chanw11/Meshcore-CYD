@@ -1,5 +1,5 @@
 substitutions:
-  meshcore_cyd_version: "0.1.0-alpha.7"
+  meshcore_cyd_version: "0.1.0-alpha.8"
   panel: ESP32-2432S028-7789
   timezone: UTC
   calibrate_touch: "false"

@@ -14,7 +14,7 @@ def run(*args):
 
 
 if __name__ == "__main__":
-    for suite in ("ha_test", "storage_recovery"):
+    for suite in ("ha_test", "storage_recovery", "updater_test"):
         run(sys.executable, "tests/" + suite + ".py", "-v")
     with tempfile.TemporaryDirectory() as work:
         for name in ("bridge", "controller", "storage"):

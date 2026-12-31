@@ -110,7 +110,8 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
   lv_obj_set_size(b, w, h);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(b, lv_color_hex(fill), 0);
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x23855F), LV_STATE_PRESSED);
+  // Rows retain their normal color when a press becomes a drag.
+  if (parent != list_) lv_obj_set_style_bg_color(b, lv_color_hex(0x23855F), LV_STATE_PRESSED);
   lv_obj_set_style_radius(b, 8, 0);
   lv_obj_set_style_text_color(b, lv_color_hex(0xEFFAF4), 0);
   lv_obj_set_scrollable(b, false);

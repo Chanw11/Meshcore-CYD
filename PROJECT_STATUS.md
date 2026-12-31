@@ -17,3 +17,7 @@ Alpha.4 linked on the default ST7789 profile with example credentials. ESPHome r
 Alpha.5 runs touch calibration on first boot of each firmware image and preserves it across restarts. The first-boot wizard waits for completion and retries invalid tap sequences.
 
 Alpha.7 fixes a second coordinate rotation in the LVGL input path. The calibration map now feeds final screen coordinates directly to the pointer. Host tests verify target and bottom-edge coordinates across all swapped and mirrored combinations. Physical confirmation is pending.
+
+Alpha.8 adds the Home Assistant OS updater using local Device Builder ingress and removes pressed colors from scrolling menu rows. The default firmware linked at 1,571,509 bytes flash and 70,802 bytes static RAM. The alternate panel passed code generation. Updater host tests exercise the Device Builder protocol with mocks. An actual Home Assistant install click, build, OTA and device reboot still require a live test.
+
+The SD card keeps CYD-side message journals, unread and conversation flags, cached contacts, antenna sessions and sampled statistics. Exports can be read off-device. It does not mirror the entire MeshCore Chat database. Live send and receive still depend on Home Assistant. Common gaps include standalone messaging, richer route and signal views, repeater attribution and settings workflows. Long-run storage, BLE recovery and OTA behavior require testing on hardware.

@@ -1,0 +1,10 @@
+{
+  "domain": "meshcore_cyd_updater",
+  "name": "MeshCore CYD Updater",
+  "codeowners": [],
+  "dependencies": ["hassio"],
+  "documentation": "https://github.com/Chanw11/Meshcore-CYD/blob/main/docs/updates.md",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "version": "0.1.0"
+}

@@ -37,7 +37,7 @@ This is an alpha for hardware evaluation. Both display profiles have compiled. P
 | [Storage](docs/storage.md) | Filesystem, privacy, export and recovery |
 | [Testing](docs/testing.md) | Host checks and hardware acceptance |
 | [Troubleshooting](docs/troubleshooting.md) | Display, network and SD symptoms |
-| [Updates](docs/updates.md) | Home Assistant firmware notifications and Device Builder installs |
+| [Updates](docs/updates.md) | One-click Home Assistant firmware installs through Device Builder |
 | [Changelog](CHANGELOG.md) | Changes by version |
 
 For local development, use meshcore-cyd.yaml with the included sources. The vendored BLE bridge retains its [upstream MIT license](components/meshcore_ble_bridge/LICENSE).
