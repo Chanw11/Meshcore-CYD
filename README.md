@@ -14,8 +14,8 @@ The CYD connects to the T096 over BLE and presents one TCP session to the MeshCo
 ## Quick start
 
 1. Identify your CYD display preset and back up the current firmware and SD card. The default is ST7789V. Set panel to ESP32-2432S028 for a confirmed ILI9341 board. [Hardware guide](docs/hardware.md)
-2. In ESPHome Device Builder 2026.12.3, create a device named meshcore-cyd and paste the GitHub-backed config. ESPHome fetches the firmware package and all three external components from the pinned tag. [Device Builder YAML](device-builder.yaml)
-3. Add the six secret keys in Device Builder's Secrets editor and supply your own values. Keep secrets.yaml private. Restrict TCP port 5000 to the HA host. [Example secrets](secrets.example.yaml)
+2. In ESPHome Device Builder 2026.12.3, open your meshcore-cyd device and replace its entire YAML with the GitHub-backed config. ESPHome fetches the firmware package and all three external components from the pinned tag. [Device Builder YAML](device-builder.yaml)
+3. Before replacing the YAML, save your existing API key as api_key and fallback hotspot password as meshcore_cyd_fallback_password in Device Builder's Secrets editor. Add the T096 and HA values from the example. Keep your existing Wi-Fi secrets. Keep secrets.yaml private. Restrict TCP port 5000 to the HA host. [Example secrets](secrets.example.yaml)
 4. Validate and compile, then flash the CYD by USB. Install the optional HA adapter separately for live chats and touchscreen sends. [Installation](docs/installation.md) · [HA setup](docs/home_assistant.md)
 
 ## Project status

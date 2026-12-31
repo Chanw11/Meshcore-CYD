@@ -17,9 +17,9 @@ esphome compile meshcore-cyd.yaml
 
 ## Paste into Device Builder
 
-Paste the entire [GitHub-backed YAML](../device-builder.yaml) into an ESPHome Device Builder device named meshcore-cyd. The package and external components use the same release tag. The controller includes the CYD partition table at build time and preserves the existing 4 MiB OTA layout.
+Open meshcore-cyd in ESPHome Device Builder and replace the entire YAML editor contents with the [GitHub-backed YAML](../device-builder.yaml). It includes the fallback hotspot and captive portal. The package and external components use the same release tag. The controller includes the CYD partition table at build time and preserves the existing 4 MiB OTA layout.
 
-Merge the six keys from [secrets.example.yaml](../secrets.example.yaml) into Device Builder's Secrets editor and replace every example value. Set the panel and timezone, then validate and compile. For a local source checkout or an offline build, use the modular meshcore-cyd.yaml, or run python tools/device_builder.py to assemble the offline pasteable bundle.
+Before replacing the YAML, copy your existing api.encryption.key into the Secrets editor under api_key, and your existing wifi.ap.password under meshcore_cyd_fallback_password. Keep wifi_ssid and wifi_password. Add ha_ipv4, t096_mac and t096_pin from your own setup. See [secrets.example.yaml](../secrets.example.yaml) for the expected format. Set the panel and timezone, then validate and compile. For a local source checkout or an offline build, use the modular meshcore-cyd.yaml, or run python tools/device_builder.py to assemble the offline pasteable bundle.
 
 ## USB hardware check
 
