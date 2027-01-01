@@ -6,6 +6,7 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/preferences.h"
 #include "companion.h"
+#include "pairing.h"
 
 namespace esphome::meshcore_ble_bridge {
 
@@ -14,7 +15,9 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   void setup() override;
   void loop() override;
   void on_shutdown() override;
-  float get_setup_priority() const override { return setup_priority::AFTER_WIFI; }
+  // Apply the saved address after BLEClient::setup but before Wi-Fi can
+  // hold up setup while the BLE tracker is running.
+  float get_setup_priority() const override { return setup_priority::AFTER_BLUETOOTH - 1.0f; }
 
   void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
                            esp_ble_gattc_cb_param_t *param) override;
@@ -24,6 +27,16 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   void set_port(uint16_t port) { link_.set_port(port); }
   void set_backoff(uint32_t ms) { initial_delay_ = next_delay_ = ms; }
 
+  void set_default_pin(uint32_t pin) { yaml_.pin = pin; }
+  uint32_t passkey() const { return selected_.pin; }
+  uint64_t companion_address() const { return selected_.address; }
+  bool overridden() const { return overridden_; }
+  bool save_pairing(uint64_t address, uint32_t pin, bool restore);
+  bool bluetooth_on() const { return bluetooth_on_; }
+  bool set_bluetooth(bool enabled);
+  bool in_flight() const {
+    return writing_ || ha_pending_ || !frame_.empty() || radio_.queued() || radio_.busy();
+  }
   bool connecting() const { return handshake_; }
   bool ble_ready() const { return ready_; }
   bool tcp_connected() const { return link_.connected(); }
@@ -84,7 +97,9 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   uint16_t ha_pending_{};
   bool local_only_{}, was_tcp_{}, ha_contacts_{};
   PhoneRelease release_;
-  ESPPreferenceObject manual_release_, visible_pref_;
+  ESPPreferenceObject manual_release_, visible_pref_, pairing_pref_;
+  Pairing yaml_, selected_;
+  bool overridden_{}, bluetooth_on_{true};
   uint32_t initial_delay_{3000}, next_delay_{3000};
   uint32_t retry_started_{0}, retry_delay_{0};
   uint32_t handshake_started_{0}, write_started_{0};

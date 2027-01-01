@@ -19,11 +19,12 @@ ble_client:
       then:
         - ble_client.passkey_reply:
             id: meshcore_ble
-            passkey: !secret companion_pin
+            passkey: !lambda return id(meshcore_bridge).passkey();
 
 meshcore_ble_bridge:
   id: meshcore_bridge
   ble_client_id: meshcore_ble
+  default_pin: !secret companion_pin
   allowed_client: !secret ha_ipv4
   port: 5000
   reconnect_seconds: 3

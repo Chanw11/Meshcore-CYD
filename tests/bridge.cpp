@@ -1,5 +1,6 @@
 // c++ -std=c++17 tests/bridge.cpp -o bridge-test
 #include "../components/meshcore_ble_bridge/framing.h"
+#include "../components/meshcore_ble_bridge/pairing.h"
 #include "../components/meshcore_ble_bridge/companion.h"
 #include <cassert>
 #include <vector>
@@ -370,7 +371,31 @@ static void test_channel_jobs() {
   assert(!radio.channels_active() && events.back().body == "Channels refreshed");
 }
 
+static void test_pairing() {
+  const auto address = parse_mac("aA:00:03:b4:5C:6d");
+  assert(address == 0xAA0003B45C6DULL);
+  assert(parse_mac("AA0003B45C6D") == address);
+  assert(parse_mac("AA-00-03-B4-5C-6D") == address);
+  assert(format_mac(address) == "AA:00:03:B4:5C:6D");
+  assert(!parse_mac("AA:00-03:B4:5C:6D") && !parse_mac("AA:00:03:B4:5C:6Z"));
+  assert(!parse_mac("000000000000") && !parse_mac("FFFFFFFFFFFF"));
+  assert(!parse_mac("12345") && !parse_mac(""));
+  uint32_t value = 99;
+  assert(parse_pin("000012", value) && value == 12);
+  assert(!parse_pin("123", value) && !parse_pin("1234567", value) && !parse_pin("12345x", value));
+  assert(value == 12);
+  Pairing saved{address, value};
+  assert(saved.valid() && !Pairing{}.valid());
+  saved.pin = 1000000;
+  assert(!saved.valid());
+  saved.pin = 0;
+  assert(saved.valid());
+  saved.version++;
+  assert(!saved.valid());
+}
+
 int main() {
+  test_pairing();
   test_channel_jobs();
   assert(!expects_reply(39, 4));
   assert(expects_reply(39, 36) && expects_reply(10, 1));

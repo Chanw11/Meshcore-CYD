@@ -102,7 +102,9 @@ enum Action {
   ITEM = 100,
   JOIN_CHANNEL = 104, RELOAD_CHANNELS, OPEN_PREVIEW, CLOSE_PREVIEW, LEAVE_CHANNEL, HIDE_ACTIONS,
   REPLY = 150,
-  TAKE = 170
+  TAKE = 170,
+  PANEL_OPEN = 180, PANEL_DONE, WIFI_POWER, BLE_POWER, HANDOFF, PANEL_DARK, PANEL_QUIET, PANEL_RADIO,
+  PAIR_SAVE, PAIR_RESET
 };
 constexpr int NAV = 50, SWITCH = 110, NUMBER = 130;
 static_assert(HIDE_ACTIONS < SWITCH && RESTORE_POWER < NAV && NAV + CALIBRATE < ITEM);
@@ -126,6 +128,11 @@ bool paged(Page p) { return p == CHATS || p == CONTACTS || p == THREAD || p == L
 
 void Controller::go_(Page page, int offset) {
   if (page_ != page) {
+    if ((page_ == COMPANION || pairing_editor_() || page_ == CONFIRM) &&
+        page != COMPANION && page != MAC_EDIT && page != PIN_EDIT && page != CONFIRM) {
+      pair_mac_ = pair_pin_ = 0;
+      pin_changed_ = false;
+    }
     filter_ = 0;
     list_ = nullptr;
   }
@@ -377,6 +384,118 @@ void Controller::chart_(const int *values, int count, int low, int high, uint32_
   y_ += 68;
 }
 
+void Controller::open_controls_() {
+  if (!bar_ || controls_ || preview_ || asleep_) return;
+  const int w = width_(), h = height_();
+  opened_at_ = millis();
+  controls_at_ = opened_at_ - 300;
+  status_.clear();
+  controls_ = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(controls_);
+  lv_obj_set_size(controls_, w, h);
+  lv_obj_set_pos(controls_, 0, -h);
+  lv_obj_set_scrollable(controls_, false);
+  lv_obj_set_style_bg_opa(controls_, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(controls_, lv_color_hex(on(DARK_MODE) ? 0x070D12 : 0xDFE8F1), 0);
+  control_title_ = lv_label_create(controls_);
+  lv_obj_set_pos(control_title_, 4, 8);
+  lv_obj_set_width(control_title_, w - 8);
+  lv_obj_set_style_text_align(control_title_, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_font(control_title_, chat_font(false), 0);
+  lv_obj_set_style_text_color(control_title_, lv_color_hex(on(DARK_MODE) ? 0xE6F6FF : 0x152538), 0);
+  const char *names[] = {"Wi-Fi", "Bluetooth", "Phone handoff", "Dark mode", "Quiet hours", "Companion"};
+  const int step = (h - 78) / 3;
+  for (int i = 0; i < 6; ++i) {
+    const int height = step - 5;
+    button_(controls_, 5 + (i % 2) * (w / 2), 32 + (i / 2) * step, w / 2 - 9, height,
+            names[i], WIFI_POWER + i, 0x203142);
+    auto *tile = lv_obj_get_child(controls_, -1);
+    auto *title = lv_obj_get_child(tile, 0);
+    lv_obj_set_height(title, 18);
+    lv_obj_align(title, LV_ALIGN_CENTER, 0, -9);
+    auto *sub = captions_[i] = lv_label_create(tile);
+    lv_obj_set_style_text_font(sub, chat_font(true), 0);
+    lv_obj_set_style_text_color(sub, lv_color_hex(0xDAE9F4), 0);
+    lv_obj_set_clickable(sub, false);
+    lv_obj_align(sub, LV_ALIGN_CENTER, 0, 10);
+  }
+  button_(controls_, 5, h - 43, w - 10, 39, "Done", PANEL_DONE, TILE);
+  update_controls_(opened_at_);
+}
+
+void Controller::close_controls_() {
+  if (controls_) lv_obj_delete(controls_);
+  controls_ = nullptr;
+}
+
+void Controller::update_controls_(uint32_t now) {
+  const uint32_t elapsed = now - opened_at_;
+  if (lv_obj_get_y(controls_) != 0 || elapsed <= 240) {
+    const int remaining = 220 - int(std::min<uint32_t>(elapsed, 220));
+    lv_obj_set_y(controls_, -height_() * remaining * remaining / (220 * 220));
+  }
+  if (now - controls_at_ < 240) return;
+  controls_at_ = now;
+  auto *wifi = wifi::global_wifi_component;
+  const bool wifi_on = !wifi->is_disabled(), ble = link_->bluetooth_on();
+  const int phone = link_->remaining_seconds();
+  auto tile = [&](int i, bool active, const Str &text) {
+    auto *sub = captions_[i];
+    if (text == lv_label_get_text(sub)) return;
+    lv_label_set_text(sub, text.c_str());
+    lv_obj_set_style_bg_color(lv_obj_get_parent(sub), lv_color_hex(active ? GREEN : 0x203142), 0);
+  };
+  tile(0, wifi_on, !wifi_on ? "Off / No OTA" : wifi->is_connected() ? "On / HA + OTA" : "Connecting...");
+  tile(1, ble, !ble ? "Off" : phone ? "On / Released" : link_->ble_ready() ? "Connected" : "On / Waiting");
+  tile(2, phone != 0, phone < 0 ? "On / Released" : phone ? "On / " + to_string(phone) + "s" : "Off / Tap for app");
+  tile(3, on(DARK_MODE), on(DARK_MODE) ? "On / Dark" : "Off / Light");
+  tile(4, on(QUIET), on(QUIET) ? "Schedule on" : "Schedule off");
+  tile(5, false, "MAC and PIN");
+  Str title = !status_.empty() && now - notice_at_ < 3200 ? status_ : "Quick controls";
+  const auto progress = link_->progress();
+  if (!progress.empty() && title == "Quick controls") title = progress + Str(1 + now / 300 % 3, '.');
+  if (title != lv_label_get_text(control_title_)) lv_label_set_text(control_title_, display_text(title).c_str());
+}
+
+void Controller::control_action_(int a) {
+  if (a == PANEL_OPEN) return open_controls_();
+  if (!controls_) return;
+  if (a == PANEL_DONE) return close_controls_();
+  if (a == PANEL_RADIO) {
+    close_controls_();
+    pair_mac_ = link_->companion_address();
+    pin_changed_ = false;
+    go_(COMPANION);
+    return;
+  }
+  controls_at_ = millis() - 300;
+  auto *wifi = wifi::global_wifi_component;
+  if (a == WIFI_POWER) {
+    if (wifi->is_disabled()) {
+      wifi->enable();
+      notice_("Connecting Wi-Fi...");
+    } else {
+      if (link_->in_flight()) return notice_("Radio busy - retry");
+      wifi->disable();
+      notice_("Wi-Fi off / HA offline");
+    }
+  } else if (a == BLE_POWER) {
+    if (!link_->set_bluetooth(!link_->bluetooth_on())) return notice_("Radio busy - retry");
+    notice_(link_->bluetooth_on() ? "Starting Bluetooth..." : "Bluetooth off");
+  } else if (a == HANDOFF) {
+    if (link_->in_flight()) return notice_("Radio busy - retry");
+    const bool resume = link_->remaining_seconds() != 0;
+    link_->takeover(resume ? 0 : -1);
+    notice_(!resume ? "Connect with phone" : link_->bluetooth_on() ? "Reconnecting..." : "Enable Bluetooth");
+  } else if (a == PANEL_DARK || a == PANEL_QUIET) {
+    toggles_[a == PANEL_DARK ? DARK_MODE : QUIET]->toggle();
+    if (a == PANEL_DARK) {
+      lv_obj_set_style_bg_color(controls_, lv_color_hex(on(DARK_MODE) ? 0x070D12 : 0xDFE8F1), 0);
+      lv_obj_set_style_text_color(control_title_, lv_color_hex(on(DARK_MODE) ? 0xE6F6FF : 0x152538), 0);
+    }
+  }
+}
+
 void Controller::header_() {
   auto t = clock_->now();
   Str text;
@@ -454,14 +573,14 @@ void Controller::draw_() {
     button_(root_, w / 2 + 1, h - 43, w / 2 - 6, 39, "Open chats", NAV + CHATS, GREEN);
     return;
   }
-  if (page_ == COMPOSE || page_ == EDIT_REPLY || page_ == SEARCH_EDIT || page_ == RENAME_EDIT) {
+  if (pairing_editor_() || page_ == COMPOSE || page_ == EDIT_REPLY || page_ == SEARCH_EDIT || page_ == RENAME_EDIT) {
     compose_();
     return;
   }
   if (page_ == TIPS) {
     const int step = (h - 84) / 3;
     button_(root_, 4, 2, w - 8, 34, "Quick guide", 0, GREEN);
-    button_(root_, 4, 38, w - 8, step - 3, "Channels > + Join for #1\nSearch checks saved names.", 0, TILE);
+    button_(root_, 4, 38, w - 8, step - 3, "Pull down for quick controls.\nChannels > + Join for #1", 0, TILE);
     button_(root_, 4, 38 + step, w - 8, step - 3, "Swipe left on a chat for\nsettings or clear history.", 0, TILE);
     button_(root_, 4, 38 + 2 * step, w - 8, step - 3, "Chat options: find, pin, mute.\n" LV_SYMBOL_OK " Sent    " LV_SYMBOL_OK " Repeated", 0, TILE);
     button_(root_, 4, h - 43, w - 8, 40, "Open chats", NAV + CHATS, GREEN);
@@ -647,10 +766,12 @@ void Controller::draw_() {
   };
   switch (page_) {
     case MORE_MENU:
-      row_("Quick guide", NAV + TIPS, GREEN);
+      row_("Quick controls", PANEL_OPEN, GREEN);
+      row_("Quick guide", NAV + TIPS);
       toggle(DARK_MODE);
       toggle(INVERT_PANEL);
       row_("Network activity", NAV + ACTIVITY, GREEN);
+      row_("Radio", NAV + RADIO);
       row_("Mesh & radio", NAV + MESH);
       row_("Signal & stats", NAV + STATS);
       row_("Settings", NAV + SETTINGS);
@@ -662,7 +783,7 @@ void Controller::draw_() {
       row_("SD archive", NAV + CARD);
       row_("Phone takeover", NAV + PHONE);
       row_("Connections", NAV + NETWORK);
-      row_("Radio information", NAV + RADIO);
+      row_("Radio", NAV + RADIO);
       row_("Custom quick reply", NAV + EDIT_REPLY);
       row_("Mark all as read", READ_ALL);
       row_("Lock screen", NAV + LOCKED);
@@ -751,9 +872,18 @@ void Controller::draw_() {
       row_("Increase by 1 dB", POWER_UP);
       if (previous_power_ >= -9) row_("Restore " + to_string(previous_power_) + " dBm", RESTORE_POWER);
       break;
+    case COMPANION:
+      row_("BLE MAC\n" + meshcore_ble_bridge::format_mac(pair_mac_), NAV + MAC_EDIT);
+      row_(pin_changed_ ? "BLE PIN\n******  /  Edited" : "BLE PIN\n******  /  Tap to edit", NAV + PIN_EDIT);
+      if (pin_changed_ || pair_mac_ != link_->companion_address())
+        row_("Save and restart", PAIR_SAVE, GREEN);
+      row_(link_->overridden() ? "Source: CYD settings" : "Source: Device Builder");
+      if (link_->overridden()) row_("Restore YAML settings", PAIR_RESET);
+      break;
     case STATS:
     case RADIO:
       if (page_ == RADIO) {
+        row_("Companion", NAV + COMPANION, GREEN);
         if (link_->local_ready() && !node_.empty()) {
           row_("Rename companion", NAV + RENAME_EDIT, GREEN);
           if (link_->max_dbm() >= -9 && link_->power_dbm() >= -9)
@@ -879,6 +1009,13 @@ void Controller::draw_() {
       if (!custom_->state.empty()) row_(custom_->state, REPLY + replies_.size(), GREEN);
       break;
     case CONFIRM:
+      if (confirm_ == PAIR_SAVE || confirm_ == PAIR_RESET) {
+        row_(confirm_ == PAIR_RESET ? "Restore the MAC and PIN from Device Builder?" :
+             "Use this companion?\n" + meshcore_ble_bridge::format_mac(pair_mac_));
+        row_("Restarts the CYD. HA will reconnect. The SD archive stays on the card.");
+        row_("Confirm restart", OK, GREEN);
+        break;
+      }
       if (confirm_ == LEAVE_CHANNEL) {
         row_("Leave " + display_name(chat_) + " on the radio?");
         row_("Removes this hashtag for all clients. Keeps local history in SD archive.");
@@ -915,14 +1052,15 @@ void Controller::compose_() {
   int w = width_(), h = height_();
   int keys = h > w ? 176 : 141;
   button_(root_, 3, 1, 65, 35, "Back", BACK);
-  button_(root_, w - 68, 1, 65, 35, page_ == SEARCH_EDIT ? (joining_ ? "Next" : "Search") : page_ == RENAME_EDIT ? "Next" :
+  button_(root_, w - 68, 1, 65, 35, pairing_editor_() ? "Set" : page_ == SEARCH_EDIT ? (joining_ ? "Next" : "Search") : page_ == RENAME_EDIT ? "Next" :
           page_ == EDIT_REPLY ? "Save" : "Send", SUBMIT, GREEN);
   counter_ = lv_label_create(root_);
   lv_obj_set_style_text_color(counter_, lv_color_hex(drawn_dark_ ? 0x71E1AD : 0x00594B), 0);
   lv_obj_set_pos(counter_, 72, 10);
   int top = 38;
   if (h > w) {
-    Str title = page_ == COMPOSE ? "To " + display_name(chat_) :
+    Str title = page_ == MAC_EDIT ? "BLE MAC / 12 hex digits" : page_ == PIN_EDIT ? "BLE PIN / 6 digits" :
+                page_ == COMPOSE ? "To " + display_name(chat_) :
                 page_ == SEARCH_EDIT ? (joining_ ? "Join hashtag, e.g. #1" : search_from_ == CHANNELS ? "Search saved channels" : "Search messages") :
                 page_ == RENAME_EDIT ? "Radio name" : "Quick reply";
     button_(root_, 2, top, w - 4, 28, title, 0, TILE);
@@ -932,9 +1070,22 @@ void Controller::compose_() {
   lv_obj_set_pos(editor_, 2, top);
   lv_obj_set_size(editor_, w - 4, h - keys - top - 2);
   lv_obj_set_style_pad_all(editor_, 4, 0);
-  lv_textarea_set_max_length(editor_, page_ == SEARCH_EDIT ? 64 : page_ == RENAME_EDIT ? 31 :
+  if (pairing_editor_()) {
+    const bool pin = page_ == PIN_EDIT;
+    lv_textarea_set_one_line(editor_, true);
+    lv_textarea_set_max_length(editor_, pin ? 6 : 17);
+    lv_textarea_set_accepted_chars(editor_, pin ? "0123456789" : "0123456789abcdefABCDEF:-");
+    lv_textarea_set_placeholder_text(editor_, pin ? "6-digit BLE PIN" : "AA:BB:CC:DD:EE:FF");
+    if (pin) {
+      lv_textarea_set_password_show_time(editor_, 0);
+      lv_textarea_set_password_bullet(editor_, "*");
+      lv_textarea_set_password_mode(editor_, true);
+    }
+  } else {
+    lv_textarea_set_max_length(editor_, page_ == SEARCH_EDIT ? 64 : page_ == RENAME_EDIT ? 31 :
                             page_ == EDIT_REPLY ? 96 : 160);
-  lv_textarea_set_text(editor_, page_ == SEARCH_EDIT ? query_.c_str() : page_ == RENAME_EDIT ? node_.c_str() : page_ == EDIT_REPLY ? custom_->state.c_str() : draft_.c_str());
+    lv_textarea_set_text(editor_, page_ == SEARCH_EDIT ? query_.c_str() : page_ == RENAME_EDIT ? node_.c_str() : page_ == EDIT_REPLY ? custom_->state.c_str() : draft_.c_str());
+  }
   lv_obj_add_event_cb(
       editor_, [](lv_event_t *e) { static_cast<Controller *>(lv_event_get_user_data(e))->update_count_(); },
       LV_EVENT_VALUE_CHANGED, this);
@@ -948,6 +1099,7 @@ void Controller::compose_() {
   lv_obj_set_style_bg_color(kb, lv_color_hex(drawn_dark_ ? 0 : 0xE7EDF2), 0);
   lv_obj_set_style_bg_color(kb, lv_color_hex(drawn_dark_ ? 0x12161B : 0xFFFFFF), LV_PART_ITEMS);
   lv_obj_set_style_text_color(kb, lv_color_hex(drawn_dark_ ? 0xffffff : 0x101820), LV_PART_ITEMS);
+  if (page_ == PIN_EDIT) lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_NUMBER);
   lv_keyboard_set_textarea(kb, editor_);
   lv_obj_add_event_cb(
       kb, [](lv_event_t *e) { static_cast<Controller *>(lv_event_get_user_data(e))->action_ = BACK; },
@@ -960,6 +1112,10 @@ void Controller::compose_() {
 }
 
 void Controller::update_count_() {
+  if (pairing_editor_()) {
+    lv_label_set_text(counter_, page_ == PIN_EDIT ? "BLE PIN" : "BLE MAC");
+    return;
+  }
   int limit = page_ == SEARCH_EDIT ? (joining_ ? 31 : 64) : page_ == RENAME_EDIT ? 31 : page_ == EDIT_REPLY ? 96 : budget(chat_.key, node_);
   int left = limit - int(strlen(lv_textarea_get_text(editor_)));
   lv_label_set_text(counter_, limit ? (to_string(left) + " bytes").c_str() : "Need radio name");
@@ -997,6 +1153,16 @@ void Controller::send_(const Str &body) {
 
 void Controller::handle_(int a) {
   if (preview_ && a != OPEN_PREVIEW && a != CLOSE_PREVIEW) close_preview_();
+  if (a >= PANEL_OPEN && a <= PANEL_RADIO) return control_action_(a);
+  if (controls_) return;
+  if (a == PAIR_SAVE || a == PAIR_RESET) {
+    if (page_ != COMPANION) return;
+    if (a == PAIR_SAVE && !pin_changed_)
+      return notice_("Enter the new BLE PIN");
+    confirm_ = a;
+    go_(CONFIRM);
+    return;
+  }
   if (a >= TAKE) {
     link_->takeover(minutes[a - TAKE]);
     notice_("Radio released to phone");
@@ -1103,6 +1269,11 @@ void Controller::handle_(int a) {
     return;
   }
   if (a >= NAV) {
+    if (a == NAV + COMPANION) {
+      pair_mac_ = link_->companion_address();
+      pair_pin_ = 0;
+      pin_changed_ = false;
+    }
     if (a == NAV + OPTIONS && page_ == THREAD && changed_) {
       go_(THREAD);
       return;
@@ -1142,6 +1313,13 @@ void Controller::handle_(int a) {
       break;
     case BACK:
       switch (page_) {
+        case MAC_EDIT:
+        case PIN_EDIT:
+          go_(COMPANION);
+          break;
+        case COMPANION:
+          go_(RADIO);
+          break;
         case SEARCH_EDIT:
         case RESULTS:
           if (back_ == RESULTS) back_ = CHATS;
@@ -1195,7 +1373,7 @@ void Controller::handle_(int a) {
           go_(STATS);
           break;
         case CONFIRM:
-          go_(confirm_ == JOIN_CHANNEL ? CHANNELS : (confirm_ == ERASE || confirm_ == LEAVE_CHANNEL) ? OPTIONS : (confirm_ == RENAME || confirm_ == APPLY_POWER) ? RADIO : confirm_ == MODE || confirm_ == FLOOD ? MESH : SETTINGS);
+          go_(confirm_ == PAIR_SAVE || confirm_ == PAIR_RESET ? COMPANION : confirm_ == JOIN_CHANNEL ? CHANNELS : (confirm_ == ERASE || confirm_ == LEAVE_CHANNEL) ? OPTIONS : (confirm_ == RENAME || confirm_ == APPLY_POWER) ? RADIO : confirm_ == MODE || confirm_ == FLOOD ? MESH : SETTINGS);
           break;
         default:
           go_(SETTINGS);
@@ -1230,6 +1408,20 @@ void Controller::handle_(int a) {
       break;
     case SUBMIT:
       // A second keyboard event may arrive after navigation but before redraw.
+      if (editor_ && pairing_editor_()) {
+        const auto *input = lv_textarea_get_text(editor_);
+        if (page_ == MAC_EDIT) {
+          auto mac = meshcore_ble_bridge::parse_mac(input);
+          if (!mac) return lv_label_set_text(counter_, "Invalid MAC");
+          pair_mac_ = mac;
+        } else {
+          if (!meshcore_ble_bridge::parse_pin(input, pair_pin_)) return lv_label_set_text(counter_, "Need 6 digits");
+          pin_changed_ = true;
+          lv_textarea_set_text(editor_, "");
+        }
+        go_(COMPANION);
+        break;
+      }
       if (!editor_ || (page_ != COMPOSE && page_ != EDIT_REPLY && page_ != SEARCH_EDIT && page_ != RENAME_EDIT))
         break;
       if (page_ == SEARCH_EDIT || page_ == RENAME_EDIT) {
@@ -1354,6 +1546,15 @@ void Controller::handle_(int a) {
       break;
     case OK:
       if (page_ != CONFIRM) break;
+      if (confirm_ == PAIR_SAVE || confirm_ == PAIR_RESET) {
+        if (link_->in_flight()) return notice_("Radio busy - retry");
+        if (!link_->save_pairing(pair_mac_, pair_pin_, confirm_ == PAIR_RESET))
+          return notice_("Save failed - retry");
+        pair_pin_ = 0;
+        notice_("Restarting...");
+        App.safe_reboot();
+        break;
+      }
       if (confirm_ == LEAVE_CHANNEL) {
         if (!link_->leave(std::strtoul(chat_.key + 1, nullptr, 10), chat_.name))
           return notice_("Radio busy / offline");

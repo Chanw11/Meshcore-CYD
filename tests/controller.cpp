@@ -14,6 +14,23 @@ static void test_menu_gestures() {
     assert(!guard.pressed(at + 60));
   };
 
+  guard.sample(80, 10, 100);
+  guard.sample(90, 92, 180);
+  release(210);
+  assert(guard.take_pull() && !guard.take_pull() && !click());
+  guard.sample(80, 35, 500);
+  guard.sample(80, 115, 580);
+  release(630);
+  assert(!guard.take_pull());
+  guard.sample(80, 10, 900);
+  guard.sample(140, 90, 950);
+  release(990);
+  assert(!guard.take_pull());
+  guard.sample(90, 12, 1300);
+  release(1380);
+  assert(!guard.take_pull() && guard.take(0, 0, 239, 28));
+  guard = {};
+
   // Small resistive jitter is a valid tap, once, on the original target.
   guard.sample(45, 32, 0);
   guard.sample(49, 29, 50);

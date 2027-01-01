@@ -5,10 +5,25 @@
 In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.18
+  meshcore_cyd_release: v0.1.0-alpha.19
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Existing valid touch calibration carries over. No HA files or updater are required.
+
+## Quick controls
+
+Drag down from the top status bar by about a quarter of the screen, then lift. Tap **Done** to return. **More → Quick controls** also works. A short tap on the clock still opens network details.
+
+| Tile | Effect |
+| --- | --- |
+| Wi-Fi | Off disconnects HA and wireless OTA. BLE can still run locally after the normal handover delay. Re-enable here or restart. |
+| Bluetooth | Off shuts down the CYD Bluetooth stack and companion TCP bridge. Wi-Fi and ESPHome can remain online. Re-enable here or restart. |
+| Phone handoff | On releases the companion until you resume, even across reboots. Connect the phone in the MeshCore app. Disconnect it there before switching handoff off. Keep Bluetooth enabled for the CYD to reconnect. Timed options remain in Settings. |
+| Dark mode | Changes the screen theme. |
+| Quiet hours | Enables or disables the configured schedule. Set times under Display & quiet hours. |
+| Companion | Opens the MAC and PIN editor. See [pairing and recovery](bridge.md#companion-settings). |
+
+The panel rejects power changes while a radio operation is in flight. Wait for the task to finish and tap again. Leave Wi-Fi enabled during OTA.
 
 ## Read a conversation
 

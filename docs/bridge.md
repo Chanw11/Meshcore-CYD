@@ -11,6 +11,17 @@ Disconnect the phone from MeshCore before pairing. After the **Companion BLE** e
 
 **Network boundary.** Companion TCP is plaintext. The firmware checks one IPv4 host and closes the listener while that client is connected. An address check cannot authenticate a process on that host. Restrict the port with network firewall rules, isolate untrusted peers and never forward this port to the Internet. A trusted client can issue privileged companion commands. Never log packet contents or run another MeshCore client on the HA host during operation.
 
+## Companion settings
+
+Keep the MAC and PIN in Device Builder for the initial configuration and fallback. You can override them on the touchscreen without rebuilding or editing HA.
+
+1. Disconnect the phone from the intended companion. Finish any active send, channel operation or OTA first.
+2. Open **More → Radio → Companion**. Tap **BLE MAC**, enter the 12 hexadecimal digits with or without colon or dash separators, then tap **Set**. A MAC change requires entering a PIN too.
+3. Tap **BLE PIN**, enter all six digits including any leading zeros, then tap **Set**. Only the new PIN is editable. The existing PIN is never displayed.
+4. Tap **Save and restart** and confirm the MAC. Reboot briefly disconnects HA. With Bluetooth enabled and phone handoff off, the bridge connects to the selected address. Check the Companion BLE state. Refresh channels and verify the destination before sending.
+
+A saved pair takes precedence over YAML after reboot and OTA. To revert, choose **Restore YAML settings** and confirm the restart. The override is stored in ESPHome preferences on the CYD, outside the SD archive. PIN masking does not encrypt flash. Treat the device as sensitive. Changing settings does not erase existing Bluetooth bonds. The PIN is used when pairing is requested. History, favorites and contacts are shared on the SD card across radios, including channel history indexed by slot.
+
 ## Shared sends
 
 The bridge serializes touchscreen texts with HA commands. It consumes the response to a local send and forwards unrelated push events. TCP backpressure holds new commands during this short transaction. A stalled BLE write or response timeout still triggers normal failure recovery.

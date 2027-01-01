@@ -1,5 +1,7 @@
 # Validation
 
+Check quick controls in both orientations. Tap the clock, pull down from it, and scroll from below the bar. Switch Wi-Fi off and back on without losing BLE. Toggle Bluetooth with Wi-Fi on, then verify the companion and HA TCP recover. Test phone handoff, including restart while released. Verify power recovery with both radios off. Confirm settings and history remain intact. On authorized test radios, verify PIN masking, wrong-input rejection, selection after restart, fallback to YAML and a new pairing challenge. Avoid recording real credentials.
+
 On hardware, check the animated task label during a long search, SD export, BLE scan and delayed radio command. Check busy and failure notices. Swipe rows after scrolling, then cancel both confirmation dialogs. On a designated test companion, leave a disposable hashtag, verify the empty slot independently, restart and check Contacts and Channels. Confirm the SD archive remains accessible. Verify a stale slot or changed key prevents a write.
 
 With HA connected, check that Refresh channels leaves the same TCP client online. On a test radio with a spare slot, confirm a hashtag join, verify the name after power cycling, exchange text with an independently configured radio and check HA still receives unrelated traffic. Rejoin and verify no duplicate slot. Test rejection on a full radio. Do not change a personal radio for automated tests.

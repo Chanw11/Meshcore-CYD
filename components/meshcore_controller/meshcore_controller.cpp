@@ -327,8 +327,13 @@ void Controller::loop() {
     update_light_(now);
     return;
   }
+  if (tap_.take_pull() && bar_ && !preview_ && !asleep_ && !paint_) open_controls_();
+  if (controls_) {
+    if (!on(SCREEN) || page_ == LOCKED || page_ == CALIBRATE || !bar_) close_controls_();
+    else update_controls_(now);
+  }
   int sx, sy;
-  if (tap_.take_swipe(sx, sy)) swipe_(sx, sy);
+  if (tap_.take_swipe(sx, sy) && !controls_) swipe_(sx, sy);
   if (auto *result = sd_->take_result()) notice_(result);
   if (!waiting_.empty() && (now - wait_at_ > 20000 || !online())) {
     waiting_.clear();
@@ -405,7 +410,7 @@ void Controller::loop() {
       pending_ = true;
     }
     const bool reading = page_ == THREAD && list_ && lv_obj_get_scroll_bottom(list_) > 10;
-    if (pending_ && !link_->scanning() && revealed_ < 0 && !reading && !touch_down_ && !loading_ && page_ != COMPOSE &&
+    if (pending_ && !pairing_editor_() && !link_->scanning() && revealed_ < 0 && !reading && !touch_down_ && !loading_ && page_ != COMPOSE &&
         page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
     if (bar_) header_();
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD ||

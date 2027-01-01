@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.19
+
+- Pull down from the clock for Wi-Fi, Bluetooth, phone handoff, dark mode, quiet hours and Companion. More > Quick controls opens the same panel.
+- Edit BLE MAC and BLE PIN under More > Radio > Companion. Save and confirm a restart to switch radios. Restore YAML settings returns to the Device Builder defaults.
+- Wi-Fi and Bluetooth return to on after restart. Manual phone handoff remains active until resumed.
+
 ## 0.1.0-alpha.18
 
 - Show an animated activity line and the current task in the header. Channel scans report slot numbers. SD operations report completion from the worker.

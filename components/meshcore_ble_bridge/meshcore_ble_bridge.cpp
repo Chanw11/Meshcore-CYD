@@ -1,6 +1,7 @@
 // Derived from matthew73210/meshcore-ble-bridge db6bfde. See LICENSE.
 #include "meshcore_ble_bridge.h"
 #include "esphome/components/network/util.h"
+#include "esphome/components/esp32_ble/ble.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include <algorithm>
@@ -35,6 +36,11 @@ void MeshCoreBLEBridge::setup() {
   listener_.begin(TAG);
   link_.set_reconnect_interval(1000);
   link_.begin(TAG);
+  yaml_.address = parent()->get_address();
+  pairing_pref_ = global_preferences->make_preference<Pairing>(0x4D435052);
+  overridden_ = pairing_pref_.load(&selected_) && selected_.valid();
+  if (!overridden_) selected_ = yaml_;
+  parent()->set_address(selected_.address);
   visible_pref_ = global_preferences->make_preference<uint32_t>(0x4D435653);
   uint32_t visible;
   if (visible_pref_.load(&visible)) radio_.restore_visible(visible);
@@ -43,6 +49,36 @@ void MeshCoreBLEBridge::setup() {
   if (manual_release_.load(&manual) && manual)
     takeover(-1);
   initialized_ = true;
+}
+
+// Apply the pair atomically on restart, before any new BLE session.
+bool MeshCoreBLEBridge::save_pairing(uint64_t address, uint32_t pin, bool restore) {
+  if (in_flight()) return false;
+  Pairing next{address, pin};
+  if (restore) next = {};
+  else if (!next.valid()) return false;
+  if (!pairing_pref_.save(&next)) return false;
+  if ((restore ? yaml_.address : address) != selected_.address) {
+    uint32_t unknown = UINT32_MAX;
+    visible_pref_.save(&unknown);
+  }
+  return global_preferences->sync();
+}
+
+bool MeshCoreBLEBridge::set_bluetooth(bool enabled) {
+  if (enabled == bluetooth_on_) return true;
+  if (!enabled && in_flight()) return false;
+  bluetooth_on_ = enabled;
+  retry_delay_ = 0;
+  if (!enabled) {
+    reset_ble_();
+    parent()->set_enabled(false);
+    esp32_ble::global_ble->disable();
+  } else {
+    esp32_ble::global_ble->enable();
+    if (!release_.active()) parent()->set_enabled(true);
+  }
+  return true;
 }
 
 void MeshCoreBLEBridge::on_shutdown() {
@@ -91,7 +127,7 @@ void MeshCoreBLEBridge::takeover(int minutes) {
   parent()->set_enabled(false);
   next_delay_ = initial_delay_;
   retry_delay_ = 0;
-  if (!release_.active())
+  if (bluetooth_on_ && !release_.active())
     parent()->set_enabled(true);
 }
 
@@ -116,6 +152,7 @@ void MeshCoreBLEBridge::loop() {
       takeover(0);
     return;
   }
+  if (!bluetooth_on_ || !esp32_ble::global_ble->is_active()) return;
   if (retry_delay_) {
     if (now - retry_started_ >= retry_delay_) {
       retry_delay_ = 0;
@@ -287,7 +324,7 @@ void MeshCoreBLEBridge::subscribe_() {
 }
 
 void MeshCoreBLEBridge::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
-  if (event != ESP_GAP_BLE_AUTH_CMPL_EVT || !parent()->check_addr(param->ble_security.auth_cmpl.bd_addr))
+  if (!bluetooth_on_ || release_.active() || event != ESP_GAP_BLE_AUTH_CMPL_EVT || !parent()->check_addr(param->ble_security.auth_cmpl.bd_addr))
     return;
   if (!param->ble_security.auth_cmpl.success)
     return retry_("BLE authentication failed");
@@ -299,7 +336,7 @@ void MeshCoreBLEBridge::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_
 
 void MeshCoreBLEBridge::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t,
                                             esp_ble_gattc_cb_param_t *param) {
-  if (release_.active() || retry_delay_)
+  if (!bluetooth_on_ || release_.active() || retry_delay_)
     return;
   switch (event) {
     case ESP_GATTC_CONNECT_EVT:

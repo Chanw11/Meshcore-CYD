@@ -39,3 +39,5 @@ Alpha.16 reconciles temporary bubbles with archived delivery events before pagin
 Alpha.17 adds verified hashtag joins, BLE channel refresh, four tabs, activity rows and wake previews. Portrait linked at 1,624,545 bytes flash and 77,706 bytes static RAM. Host suites and alternate display generation passed. Simulated slot tests stub the key derivation. Check hashtag interoperability, uninterrupted HA traffic, SD activity and message wake on hardware. See docs/testing.md.
 
 Alpha.18 adds ongoing operation feedback, swipe actions, confirmed hashtag removal and calibration reuse. Portrait linked at 1,630,905 bytes flash and 77,762 bytes static RAM. Host tests and alternate display generation passed. Verify gesture thresholds, progress readability, OTA calibration retention and companion readback on hardware.
+
+Alpha.19 adds pull-down connectivity controls and persistent MAC/PIN overrides with YAML fallback. Host tests and alternate landscape generation passed. Portrait linked at 1,637,077 bytes flash and 77,866 bytes static RAM. Verify runtime heap with the panel open, Wi-Fi and BLE cycling, handoff, paired radio changes and HA recovery on hardware.

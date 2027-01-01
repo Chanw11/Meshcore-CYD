@@ -7,7 +7,7 @@
 
 The CYD receives and sends chats through a MeshCore BLE companion. With the Home Assistant TCP bridge connected it mirrors live traffic. Without a TCP client it reads the companion directly. Your existing ESPHome YAML works in both modes.
 
-**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.18` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
+**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.19` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
 
 | Terminal | Hardware | Home Assistant |
 | --- | --- | --- |
@@ -19,6 +19,10 @@ The CYD receives and sends chats through a MeshCore BLE companion. With the Home
 - **Channels** shows saved names, latest messages and unread activity. Tap **Search** to filter names or **Refresh channels** to read the radio over BLE.
 - **Contacts** opens the directory for direct messages.
 - **More** opens activity, radio, signal history and settings.
+
+Pull down from the clock or tap **More → Quick controls** for Wi-Fi, Bluetooth, phone handoff, dark mode, quiet hours and the Companion shortcut. Turn Wi-Fi back on before OTA. Wi-Fi and Bluetooth start enabled after a reboot.
+
+Open **More → Radio → Companion** to edit **BLE MAC** and **BLE PIN**. Tap **Set** after each entry, then **Save and restart**. The [local pairing override](docs/bridge.md#companion-settings) survives OTA. Keep the original Device Builder secrets as fallback values.
 
 Swipe left on a row for **Settings**. In Chats, **Clear** deletes the local conversation history. In Channels, **Leave** removes a joined hashtag from the radio for all clients and keeps the SD archive. Both ask for confirmation. The moving line in the header shows when the CYD is working.
 
