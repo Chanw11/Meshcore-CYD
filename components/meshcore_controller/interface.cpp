@@ -100,12 +100,12 @@ enum Action {
   MODE, RENAME, UNDO_NAME, SYNC_REPEATERS, IMPORT_HISTORY,
   POWER_UP, POWER_DOWN, APPLY_POWER, RESTORE_POWER,
   ITEM = 100,
-  JOIN_CHANNEL = 104, RELOAD_CHANNELS, OPEN_PREVIEW, CLOSE_PREVIEW,
+  JOIN_CHANNEL = 104, RELOAD_CHANNELS, OPEN_PREVIEW, CLOSE_PREVIEW, LEAVE_CHANNEL, HIDE_ACTIONS,
   REPLY = 150,
   TAKE = 170
 };
 constexpr int NAV = 50, SWITCH = 110, NUMBER = 130;
-static_assert(RESTORE_POWER < NAV && NAV + CALIBRATE < ITEM);
+static_assert(HIDE_ACTIONS < SWITCH && RESTORE_POWER < NAV && NAV + CALIBRATE < ITEM);
 const int minutes[] = {5, 15, 30, 60, -1};
 const char *groups[] = {"All", "Favorites", "companion", "repeater", "room", "sensor", "channel", "New"};
 const char *chat_types[] = {"All", "Favorites", "Direct", "Channels", "Unread", "Pinned", "Muted"};
@@ -136,6 +136,7 @@ void Controller::go_(Page page, int offset) {
 }
 
 void Controller::refresh_() {
+  revealed_ = -1;
   pending_ = false;
   paint_ = true;
   reload_ = loading_;
@@ -152,7 +153,7 @@ void Controller::refresh_() {
   if (page_ == CHANNELS)
     loading_ = sd_->load("contacts", offset_, 6, channel_search_ ? channel_query_ : "", link_->visible_channels());
   else
-    loading_ = sd_->load(key, offset_, filter_, page_ == RESULTS ? query_ : "");
+    loading_ = sd_->load(key, offset_, filter_, page_ == RESULTS ? query_ : "", link_->visible_channels());
   if (!loading_) {
     pending_ = true;
     notice_("Archive busy");
@@ -222,6 +223,14 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
 // Name and time have separate columns so long messages never hide activity.
 void Controller::conversation_row_(const Record &r, int action) {
   const int w = width_() - 50;
+  if (revealed_ == action - ITEM) {
+    const bool leave = page_ == CHANNELS && strcmp(r.key, "c0") && meshcore_ble_bridge::Companion::hashtag(r.name);
+    button_(list_, 3, y_, 39, 54, "X", HIDE_ACTIONS);
+    button_(list_, 45, y_, w - 106, 54, "Settings", NAV + OPTIONS, GREEN);
+    button_(list_, w - 58, y_, 61, 54, leave ? "Leave" : "Clear", leave ? LEAVE_CHANNEL : ERASE, RED);
+    y_ += 58;
+    return;
+  }
   const bool dark = on(DARK_MODE);
   const uint32_t ink = dark ? 0xF3F6FA : 0x142336;
   const uint32_t muted = dark ? 0xACB7C4 : 0x485B71;
@@ -254,6 +263,20 @@ void Controller::conversation_row_(const Record &r, int action) {
   line(8, 30, w - (unread ? 69 : 15), subtitle, muted, true);
   if (unread) line(w - 59, 30, 57, page_ == CHANNELS && r.meta[0] ? r.meta : "NEW", accent, true);
   y_ += 58;
+}
+
+void Controller::swipe_(int x, int y) {
+  if ((page_ != CHANNELS && page_ != CHATS) || !list_ || loading_ || preview_ || asleep_ || paint_) return;
+  lv_area_t bounds;
+  lv_obj_get_coords(list_, &bounds);
+  if (x < bounds.x1 + 3 || x >= bounds.x2 - 4 || y < bounds.y1 || y > bounds.y2) return;
+  const int local = y - bounds.y1 + lv_obj_get_scroll_y(list_);
+  if (local < 0 || local % 58 >= 54 || local / 58 >= count_) return;
+  revealed_ = local / 58;
+  chat_ = rows_[revealed_];
+  result_page_ = offset_;
+  back_ = page_;
+  paint_ = true;
 }
 
 void Controller::close_preview_() {
@@ -374,18 +397,36 @@ void Controller::header_() {
     text = status_;
   else if (changed_)
     text = "New message / Tap Latest";
+  // Progress is tied to live state. The moving line indicates activity,
+  // never a fabricated completion percentage.
+  Str busy = link_->progress();
+  if (busy.empty() && sd_->progress()) busy = sd_->progress();
+  if (busy.empty()) busy = waiting_;
+  if (busy.empty() && loading_ && paged(page_))
+    busy = page_ == THREAD ? "Loading messages" : page_ == CHANNELS ? "Loading channels" :
+           page_ == RESULTS ? "Searching history" : page_ == CONTACTS ? "Loading contacts" :
+           page_ == CHATS ? "Loading chats" : "Reading archive";
+  if (indicator_) {
+    lv_obj_set_hidden(indicator_, busy.empty());
+    if (!busy.empty()) {
+      const int range = width_() - 48;
+      const int step = (millis() / 10) % (range * 2);
+      lv_obj_set_x(indicator_, step < range ? step : 2 * range - step);
+      text = busy + "...";
+    }
+  }
   text = display_text(text);
   if (strcmp(lv_label_get_text(bar_), text.c_str())) lv_label_set_text(bar_, text.c_str());
 }
 
 void Controller::draw_() {
   const int w = width_(), h = height_();
-  int scroll = list_ && !paged(page_) ? lv_obj_get_scroll_y(list_) : 0;
+  int scroll = list_ && (!paged(page_) || page_ == CHATS || page_ == CHANNELS) ? lv_obj_get_scroll_y(list_) : 0;
   lv_obj_clean(root_);
   drawn_dark_ = on(DARK_MODE);
   lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
   lv_obj_set_style_bg_color(root_, lv_color_hex(drawn_dark_ ? 0 : 0xE7EDF2), 0);
-  list_ = bar_ = editor_ = counter_ = readout_ = nullptr;
+  list_ = bar_ = editor_ = counter_ = readout_ = indicator_ = nullptr;
   if (page_ == CALIBRATE) {
     const int x = (calibration_step_ & 1) ? w - 25 : CAL_X0;
     const int y = (calibration_step_ & 2) ? h - 27 : CAL_Y0;
@@ -421,7 +462,7 @@ void Controller::draw_() {
     const int step = (h - 84) / 3;
     button_(root_, 4, 2, w - 8, 34, "Quick guide", 0, GREEN);
     button_(root_, 4, 38, w - 8, step - 3, "Channels > + Join for #1\nSearch checks saved names.", 0, TILE);
-    button_(root_, 4, 38 + step, w - 8, step - 3, "Older / Newer: turn pages.\nSwipe up to scroll.", 0, TILE);
+    button_(root_, 4, 38 + step, w - 8, step - 3, "Swipe left on a chat for\nsettings or clear history.", 0, TILE);
     button_(root_, 4, 38 + 2 * step, w - 8, step - 3, "Chat options: find, pin, mute.\n" LV_SYMBOL_OK " Sent    " LV_SYMBOL_OK " Repeated", 0, TILE);
     button_(root_, 4, h - 43, w - 8, 40, "Open chats", NAV + CHATS, GREEN);
     return;
@@ -431,6 +472,14 @@ void Controller::draw_() {
     return;
   }
   button_(root_, 0, 0, w, 29, "", NAV + NETWORK, 0x101418);
+  indicator_ = lv_obj_create(root_);
+  lv_obj_remove_style_all(indicator_);
+  lv_obj_set_clickable(indicator_, false);
+  lv_obj_set_scrollable(indicator_, false);
+  lv_obj_set_size(indicator_, 48, 3);
+  lv_obj_set_y(indicator_, 26);
+  lv_obj_set_style_bg_opa(indicator_, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(indicator_, lv_color_hex(0x5CE7BD), 0);
   header_();
   const char *tabs[] = {"Chats", "Channels", "Contacts", "More"};
   const Page targets[] = {CHATS, CHANNELS, CONTACTS, MORE_MENU};
@@ -495,8 +544,7 @@ void Controller::draw_() {
     lv_obj_set_height(list_, h - 110);
     if (page_ == CHANNELS) {
       lv_obj_set_height(list_, h - 150);
-      button_(root_, 3, h - 78, w - 6, 37,
-              link_->scanning() ? "Reading channels..." : "Refresh channels", RELOAD_CHANNELS);
+      button_(root_, 3, h - 78, w - 6, 37, "Refresh channels", RELOAD_CHANNELS);
     }
     if (page_ == THREAD) {
       if (!offset_) {
@@ -579,6 +627,10 @@ void Controller::draw_() {
            : page_ == RESULTS ? "No matching messages"
            : page_ == CHATS ? "Open Channels to start a chat."
                             : "No saved records");
+    if ((page_ == CHATS || page_ == CHANNELS) && scroll > 0 && !loading_) {
+      lv_obj_update_layout(list_);
+      lv_obj_scroll_to_y(list_, scroll, LV_ANIM_OFF);
+    }
     if (page_ == THREAD && shown) {
       lv_obj_update_layout(list_);
       lv_obj_scroll_to_y(list_, lv_obj_get_scroll_bottom(list_), LV_ANIM_OFF);
@@ -818,13 +870,21 @@ void Controller::draw_() {
       row_(chat_.flags & PINNED ? "Unpin" : "Pin", PIN);
       if (!testing_ && channel_key(chat_.key)) row_("Test this channel", CHANNEL_TEST);
       row_("Export chat", EXPORT);
-      row_("Clear chat", ERASE, RED);
+      row_("Clear local history", ERASE, RED);
+      if (channel_key(chat_.key) && strcmp(chat_.key, "c0") && meshcore_ble_bridge::Companion::hashtag(chat_.name))
+        row_("Leave channel", LEAVE_CHANNEL, RED);
       break;
     case QUICK:
       for (size_t i = 0; i < replies_.size(); i++) row_(replies_[i], REPLY + i);
       if (!custom_->state.empty()) row_(custom_->state, REPLY + replies_.size(), GREEN);
       break;
     case CONFIRM:
+      if (confirm_ == LEAVE_CHANNEL) {
+        row_("Leave " + display_name(chat_) + " on the radio?");
+        row_("Removes this hashtag for all clients. Keeps local history in SD archive.");
+        row_("Leave channel", OK, RED);
+        break;
+      }
       if (confirm_ == JOIN_CHANNEL) {
         row_("Join " + join_name_ + "?");
         row_("Anyone with the hashtag can read it. Saves to an empty slot on your radio.");
@@ -835,7 +895,7 @@ void Controller::draw_() {
            : confirm_ == APPLY_POWER ? "Change TX power from " + to_string(link_->power_dbm()) +
              " to " + to_string(power_choice_) + " dBm? Check local limits and antenna gain."
            : confirm_ == RENAME ? "Rename radio from " + node_ + " to " + rename_ + "?"
-           : confirm_ == ERASE   ? "Clear local history for " + display_name(chat_) + "?"
+           : confirm_ == ERASE   ? "Delete local history for " + display_name(chat_) + "? Radio settings stay unchanged."
            : confirm_ == FLOOD ? "Send a flood advertisement?"
                                : "Restart this terminal?");
       row_("Confirm", OK, RED);
@@ -914,6 +974,14 @@ void Controller::send_(const Str &body) {
     return;
   }
   draft_ = body;
+  if (channel_key(chat_.key)) {
+    const auto slot = std::strtoul(chat_.key + 1, nullptr, 10);
+    if (slot < 32 && !(link_->visible_channels() & (1u << slot))) {
+      if (counter_) lv_label_set_text(counter_, "Not joined");
+      else notice_("Channel is not joined");
+      return;
+    }
+  }
   if (request_("send", chat_.key, body)) {
     sending_ = {};
     copy_text(sending_.key, chat_.key);
@@ -931,6 +999,7 @@ void Controller::handle_(int a) {
   if (preview_ && a != OPEN_PREVIEW && a != CLOSE_PREVIEW) close_preview_();
   if (a >= TAKE) {
     link_->takeover(minutes[a - TAKE]);
+    notice_("Radio released to phone");
     paint_ = true;
     return;
   }
@@ -980,8 +1049,30 @@ void Controller::handle_(int a) {
     }
     return;
   }
+  if (a == HIDE_ACTIONS) {
+    revealed_ = -1;
+    paint_ = true;
+    return;
+  }
+  if ((page_ == CHANNELS || page_ == CHATS) && (a == NAV + OPTIONS || a == LEAVE_CHANNEL || a == ERASE)) {
+    if (revealed_ < 0 || loading_) return;
+    from_swipe_ = true;
+  } else if (a == NAV + OPTIONS) from_swipe_ = false;
+  if (a == LEAVE_CHANNEL) {
+    if (!channel_key(chat_.key) || !strcmp(chat_.key, "c0") || !meshcore_ble_bridge::Companion::hashtag(chat_.name))
+      return notice_("Protected channel");
+    confirm_ = LEAVE_CHANNEL;
+    go_(CONFIRM);
+    return;
+  }
   if (a >= ITEM) {
     if (loading_ || a - ITEM >= count_) return;
+    if ((page_ == CHANNELS || page_ == CHATS) &&
+        !directory_visible(rows_[a - ITEM], false, 0, link_->visible_channels())) {
+      refresh_();
+      return notice_("Channel no longer joined");
+    }
+    from_swipe_ = false;
     if (page_ == CHANNELS) {
       chat_ = rows_[a - ITEM];
       back_ = CHANNELS;
@@ -1043,7 +1134,8 @@ void Controller::handle_(int a) {
       }
       break;
     case CHECK_SD:
-      if (sd_->mounted()) sd_->self_test();
+      if (!sd_->mounted()) notice_("SD offline");
+      else if (!sd_->self_test()) notice_("Archive busy");
       break;
     case UNLOCK:
       go_(CHATS);
@@ -1073,6 +1165,10 @@ void Controller::handle_(int a) {
           go_(detail_from_, detail_from_ == RESULTS ? result_page_ : selected_);
           break;
         case OPTIONS:
+          if (from_swipe_) {
+            go_(back_, result_page_);
+            break;
+          }
           if (back_ == ARCHIVE_LIST) {
             go_(ARCHIVE_LIST, result_page_);
             break;
@@ -1099,7 +1195,7 @@ void Controller::handle_(int a) {
           go_(STATS);
           break;
         case CONFIRM:
-          go_(confirm_ == JOIN_CHANNEL ? CHANNELS : confirm_ == ERASE ? OPTIONS : (confirm_ == RENAME || confirm_ == APPLY_POWER) ? RADIO : confirm_ == MODE || confirm_ == FLOOD ? MESH : SETTINGS);
+          go_(confirm_ == JOIN_CHANNEL ? CHANNELS : (confirm_ == ERASE || confirm_ == LEAVE_CHANNEL) ? OPTIONS : (confirm_ == RENAME || confirm_ == APPLY_POWER) ? RADIO : confirm_ == MODE || confirm_ == FLOOD ? MESH : SETTINGS);
           break;
         default:
           go_(SETTINGS);
@@ -1121,6 +1217,7 @@ void Controller::handle_(int a) {
         break;
       }
       filter_ = (filter_ + 1) % (page_ == CHATS ? 7 : 8);
+      if (page_ == CONTACTS && filter_ == 6) ++filter_;  // Channels has its own tab.
       go_(page_);
       break;
     case SYNC_REPEATERS:
@@ -1195,22 +1292,24 @@ void Controller::handle_(int a) {
       break;
     case RECONNECT:
       link_->takeover(0);
+      notice_("Reconnecting BLE...");
+      paint_ = true;
       break;
     case READ_ALL:
       read_all();
-      notice_("Mark read requested");
       break;
     case TEST:
       test_led();
+      notice_("Testing LED");
       break;
     case REMOUNT:
-      sd_->remount();
+      if (!sd_->remount()) notice_("Archive busy");
       break;
     case UNMOUNT:
-      sd_->unmount();
+      if (!sd_->unmount()) notice_("Archive busy");
       break;
     case REBUILD:
-      sd_->rebuild();
+      if (!sd_->rebuild()) notice_("Archive busy");
       break;
     case EXPORT:
       notice_(sd_->export_chat(chat_.key) ? "Export requested" : "Busy");
@@ -1255,7 +1354,12 @@ void Controller::handle_(int a) {
       break;
     case OK:
       if (page_ != CONFIRM) break;
-      if (confirm_ == JOIN_CHANNEL) {
+      if (confirm_ == LEAVE_CHANNEL) {
+        if (!link_->leave(std::strtoul(chat_.key + 1, nullptr, 10), chat_.name))
+          return notice_("Radio busy / offline");
+        go_(CHANNELS);
+        notice_("Checking channel...");
+      } else if (confirm_ == JOIN_CHANNEL) {
         bool started = link_->channels(join_name_);
         channel_search_ = false;
         go_(CHANNELS);
@@ -1278,11 +1382,14 @@ void Controller::handle_(int a) {
         go_(RADIO);
       } else if (confirm_ == ERASE) {
         if (sd_->clear_chat(chat_.key)) go_(CHATS);
+        else notice_("Archive busy");
       } else if (confirm_ == FLOOD) {
         request_("flood");
         go_(MESH);
-      } else
+      } else if (confirm_ == RESTART) {
+        notice_("Restarting...");
         App.safe_reboot();
+      }
       break;
     case CHANNEL_TEST:
       test_channel_ = chat_.key;

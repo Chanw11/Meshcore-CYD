@@ -254,6 +254,7 @@ static void test_channel_jobs() {
   auto scan = [&]() {
     assert(radio.start_channels("#1", now));
     assert(!radio.start_channels("#1", now));
+    assert(radio.progress() == "Joining: slot 1/3");
     assert(!radio.next_shared(now, true, false, false).len);
     assert(!radio.next_shared(now, false, true, false).len);
     assert(!radio.next_shared(now, false, false, true).len);
@@ -304,6 +305,39 @@ static void test_channel_jobs() {
   read(1);
   reply(1, "#1", 41);
   assert(!next().len && events.back().body == "Join unverified - refresh");
+  assert(!radio.start_leave(0, "#1", now));
+  assert(!radio.start_leave(32, "#1", now));
+  assert(!radio.start_leave(1, "Public", now));
+  assert(radio.start_leave(1, "#1", now));
+  assert(radio.progress() == "Checking channel");
+  read(1);
+  reply(1, "#other", 42);
+  assert(!next().len && !radio.channels_active());
+  assert(radio.start_leave(1, "#1", now));
+  read(1);
+  reply(1, "#1", 41);
+  assert(!next().len && !radio.channels_active());
+  assert(radio.start_leave(1, "#1", now));
+  read(1);
+  reply(1, "#1", 42);
+  assert(radio.progress() == "Leaving channel");
+  assert(!radio.next_shared(now, true, false, false).len);
+  auto clear = next();
+  assert(clear.len == 50 && clear.data[0] == 32 && clear.data[1] == 1);
+  for (int i = 2; i < 50; ++i) assert(!clear.data[i]);
+  radio.receive(ok, 1, now);
+  assert(radio.progress() == "Verifying removal");
+  read(1);
+  reply(1, "", 0);
+  assert(events.back().kind == "left" && events.back().target == "c1");
+  assert(!radio.channels_active() && !(radio.visible_channels() & 2));
+  radio.reset();
+  assert(!(radio.visible_channels() & 2));
+  radio.receive(info, sizeof(info), now);
+  assert(radio.start_leave(1, "#1", now));
+  read(1);
+  reply(1, "", 0);
+  assert(!next().len && events.back().body == "Already empty");
   assert(radio.start_channels("#1", now));
   read(0);
   reply(0, "", 0);  // Never allocate Public even when blank.

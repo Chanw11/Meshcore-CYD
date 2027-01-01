@@ -21,6 +21,8 @@ The bridge observes device capacity from normal device info replies. Each scan u
 
 The confirmed hashtag flow follows [meshcore_py set_channel](https://github.com/meshcore-dev/meshcore_py/blob/fb2279f/src/meshcore/commands/device.py) and [the companion protocol](https://github.com/meshcore-dev/MeshCore/blob/0ec9083/examples/companion_radio/MyMesh.cpp). It uses ESP-IDF PSA SHA-256 over the exact hashtag including # and takes the first 16 bytes. An empty name and zero key are both required outside slot zero. The bridge holds the command boundary through the last slot check, command 32 and verification read. It checks both returned name and key. These operations use the radio's standard 50-byte channel frames. A missing reply still triggers the normal BLE timeout recovery.
 
+A confirmed leave reads the selected nonzero slot, checks both name and derived hashtag key, writes a blank record once and verifies the empty response. A mismatched slot stops the operation. The saved visibility mask contains only slot occupancy bits. Archive reads never create subscriptions.
+
 ### Repeat detection
 
 For repeat detection the bridge holds up to 32 channel keys in RAM during the authenticated session. It uses the ESP-IDF AES driver to encode only its own outbound channel text according to [MeshCore group framing](https://github.com/meshcore-dev/MeshCore/blob/0ec9083/src/helpers/BaseChatMesh.cpp). It compares the encrypted body with raw flood copies. Keys stay out of logs, HA events and the SD archive. This is a traffic indicator, not sender authentication.

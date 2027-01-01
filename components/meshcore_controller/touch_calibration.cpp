@@ -1,4 +1,3 @@
-#include "esp_app_desc.h"
 #include "meshcore_controller.h"
 
 namespace esphome::meshcore_controller {
@@ -20,13 +19,14 @@ void Controller::bind_touch(lv_indev_t *input, int rotation) {
     }
   });
   calibration_.rotation = rotation;
-  const auto *app = esp_app_get_description();
-  std::copy_n(app->app_elf_sha256, firmware_id_.size(), firmware_id_.begin());
   calibration_pref_ = global_preferences->make_preference<SavedCalibration>(0x0610e4a7);
   SavedCalibration saved;
-  if (calibration_pref_.load(&saved) && saved.touch.valid(rotation)) {
-    calibration_ = saved.touch;
-    if (saved.matches(firmware_id_, rotation)) return;
+  if (calibration_pref_.load(&saved)) {
+    show_guide_ = !saved.touch.valid(saved.touch.rotation);
+    if (saved.matches(rotation)) {
+      calibration_ = saved.touch;
+      return;
+    }
   }
   calibration_required_ = true;
   start_calibration();
@@ -71,12 +71,12 @@ void Controller::finish_calibration_() {
   const char *result = "Calibration rejected. Try again.";
   if (plausible) {
     calibration_ = next;
-    const SavedCalibration record{calibration_, firmware_id_};
+    const SavedCalibration record{calibration_};
     bool saved = calibration_pref_.save(&record) && global_preferences->sync();
     calibration_required_ = false;
     result = saved ? "Touch calibration saved" : "Calibration applied for this session";
   }
-  go_(first_boot && plausible ? TIPS : HARDWARE);
+  go_(first_boot && show_guide_ && plausible ? TIPS : HARDWARE);
   notice_(result);
 }
 

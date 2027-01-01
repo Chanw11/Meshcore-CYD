@@ -55,9 +55,26 @@ static void test_menu_gestures() {
   release(2100);
   assert(!click());
 
+  int x, y;
+  guard.sample(160, 34, 2310);
+  guard.sample(75, 40, 2370);
+  release(2410);
+  assert(!click() && guard.take_swipe(x, y) && x == 160 && y == 34);
+  assert(!guard.take_swipe(x, y));
+  guard.sample(160, 34, 2760);
+  guard.sample(75, 68, 2810);
+  guard.sample(74, 34, 2840);
+  release(2870);
+  assert(!guard.take_swipe(x, y) && !click());
+  guard.sample(160, 34, 3100);
+  guard.sample(75, 34, 3160);
+  guard.scrolled();
+  release(3200);
+  assert(!guard.take_swipe(x, y) && !click());
+
   // A deliberate tap works after settling, including millis() rollover.
-  guard.sample(45, 32, 2400);
-  release(2460);
+  guard.sample(45, 32, 3500);
+  release(3560);
   assert(click());
   guard.sample(45, 32, 0xffffffc0u);
   release(0xfffffff8u);
@@ -155,19 +172,13 @@ int main() {
       }
     }
   }
-  FirmwareId first{};
-  first[0] = 1;
-  FirmwareId updated = first;
-  updated[31] = 2;
   SavedCalibration saved;
   saved.touch.rotation = 90;
-  assert(!saved.matches(first, 90));
-  saved.firmware = first;
-  assert(saved.matches(first, 90));
-  assert(!saved.matches(updated, 90));
-  assert(!saved.matches(first, 270));
+  assert(saved.matches(90));
+  saved.reserved[31] = 2;
+  assert(saved.matches(90) && !saved.matches(270));
   saved.touch.x_max = 100;
-  assert(!saved.matches(first, 90));
+  assert(!saved.matches(90));
   Signal s;
   for(int i=0;i<30;i++) s.add(-110+i);
   assert(s.low==-110 && s.high==-81 && s.count==30 && s.samples[5]==-81);

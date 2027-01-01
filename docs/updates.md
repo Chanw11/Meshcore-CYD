@@ -18,7 +18,7 @@ This installer uses Home Assistant OS with the ESPHome Device Builder app and it
      packages: !include_dir_named packages
    ~~~
 
-3. Check the Home Assistant configuration, then restart. Sign in as an administrator and go to **Settings → System → Updates → MeshCore CYD firmware → Install**. Device Builder shows the build and upload log. The update clears after the CYD reports the new version. The first boot runs the usual touch calibration.
+3. Check the Home Assistant configuration, then restart. Sign in as an administrator and go to **Settings → System → Updates → MeshCore CYD firmware → Install**. Device Builder shows the build and upload log. The update clears after the CYD reports the new version. Existing calibration survives normal OTA updates.
 
 The defaults use the standard ESPHome app, meshcore-cyd.yaml and sensor.meshcore_cyd_firmware_version. If your app or device uses a different name, adjust addon_slug, configuration and version_entity at the top of the package. If you change the sensor, also adjust the template references to it. The YAML must use the GitHub-backed installer with both references linked to meshcore_cyd_release. Refresh the GitHub release sensor from Developer Tools if you do not want to wait for its hourly check.
 

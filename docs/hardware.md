@@ -16,9 +16,9 @@ Temporarily set calibrate_touch to "true" and rebuild. Tap just inside all four 
 
 ## Calibrate from the touchscreen
 
-The calibration screen opens automatically on the first boot of a new firmware image. Tap the center of each of the four green targets and lift your finger after each tap. Invalid taps restart the sequence. The first-boot screen waits for you to finish. After a successful calibration, the CYD opens Hardware check and restores the saved mapping on subsequent restarts. To check it, touch near the bottom left and bottom right in the hardware screen. The displayed coordinates should be near (0, 319) and (239, 319) in portrait, or (0, 239) and (319, 239) in landscape.
+The calibration screen opens when no valid mapping exists for the selected rotation. Tap the center of each of the four green targets and lift your finger after each tap. Invalid taps restart the sequence. The first-boot screen waits for you to finish. Initial setup opens the Quick guide. Manual calibration returns to Hardware check. To check it, touch near the bottom left and bottom right in the hardware screen. The displayed coordinates should be near (0, 319) and (239, 319) in portrait, or (0, 239) and (319, 239) in landscape.
 
-To repeat it manually, use **More → Settings → Display & quiet hours → Calibrate touch** or press **Calibrate touch** on the CYD's ESPHome device page in Home Assistant. A manual attempt times out after 45 seconds of inactivity and restores the previous mapping. Reinstalling a byte-identical firmware image with preferences intact keeps the calibration. An erased preference area or a new firmware image opens calibration again.
+To repeat it manually, use **More → Settings → Display & quiet hours → Calibrate touch** or press **Calibrate touch** on the CYD's ESPHome device page in Home Assistant. A manual attempt times out after 45 seconds of inactivity and restores the previous mapping. Updates reuse the saved mapping, including alpha.17 records. Erased or invalid preferences and changes in screen rotation require calibration.
 
 The up and down arrows scroll within the current list. Left and right arrows load separate history pages.
 

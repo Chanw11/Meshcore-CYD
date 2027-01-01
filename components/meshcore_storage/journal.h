@@ -230,6 +230,13 @@ inline bool channel_match(const Record &row, uint32_t channels, const char *quer
   return !*end && slot < 32 && (channels & (1u << slot)) && contains_text(row.name, query);
 }
 
+// Channel records share the contact journal, but never belong in the
+// Contacts tab. Keep absent slots out of Chats without erasing the archive.
+inline bool directory_visible(const Record &row, bool contacts, uint8_t filter, uint32_t channels) {
+  if (contacts) return filter == 6 ? !(row.flags & DIRECT) : (row.flags & DIRECT);
+  return (row.flags & DIRECT) || channel_match(row, channels, "");
+}
+
 inline bool search_match(const Record &row, const char *query) {
   return contains_text(row.text, query) || contains_text(row.sender, query) || contains_text(row.name, query);
 }

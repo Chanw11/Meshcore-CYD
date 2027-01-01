@@ -92,7 +92,11 @@ void Storage::setup() {
 
 void Storage::loop() {
   if (!requests_) return;
-  xQueueReceive(snapshots_, &view_, 0);
+  auto previous = view_.completed;
+  if (xQueueReceive(snapshots_, &view_, 0) && previous != view_.completed) {
+    activity_ = nullptr;
+    result_ = view_.outcome;
+  }
   Reply result;
   if (xQueueReceive(replies_, &result, 0) && callback_) callback_(result.row, result.live);
 }
@@ -173,7 +177,24 @@ bool Storage::submit_(Op op, const std::string &key, uint32_t arg, uint8_t filte
   req.row.flags = filter;
   if (op == Op::LOAD) req.row.id = channels;
   req.op = op;
-  if (requests_ && xQueueSend(requests_, &req, 0)) return true;
+  const char *label = nullptr;
+  switch (op) {
+    case Op::EXPORT: label = "Exporting chat"; break;
+    case Op::CLEAR: label = "Clearing history"; break;
+    case Op::FLAGS: label = "Saving options"; break;
+    case Op::READ: if (key.empty()) label = "Marking read"; break;
+    case Op::REBUILD: label = "Indexing SD"; break;
+    case Op::UNMOUNT: label = "Unmounting SD"; break;
+    case Op::REMOUNT: label = "Mounting SD"; break;
+    case Op::TEST: label = "Testing SD"; break;
+    default: break;
+  }
+  if (label && activity_) return false;
+  req.tracked = label != nullptr;
+  if (requests_ && xQueueSend(requests_, &req, 0)) {
+    if (label) activity_ = label;
+    return true;
+  }
   ++dropped_;
   return false;
 }
@@ -227,6 +248,8 @@ void Storage::run_() {
   cfg.format_if_mount_failed = false;
   TickType_t checked = 0;
   bool immediate = true;
+  uint32_t prior_errors = 0;
+  bool report = false;
   Request req{};
   while (true) {
     const auto now = xTaskGetTickCount();
@@ -271,10 +294,28 @@ void Storage::run_() {
       }
     }
     immediate = false;
+    // Report after the worker actually finishes, including mount transitions.
+    if (report) {
+      report = false;
+      ++state_.completed;
+      if (state_.errors != prior_errors) state_.outcome = state_.status;
+      else switch (req.op) {
+        case Op::EXPORT: state_.outcome = "Chat exported"; break;
+        case Op::CLEAR: state_.outcome = "History cleared"; break;
+        case Op::FLAGS: state_.outcome = state_.mounted ? "Settings saved" : "Updated in RAM"; break;
+        case Op::READ: state_.outcome = "Marked read"; break;
+        case Op::REBUILD: state_.outcome = state_.mounted ? "Index rebuilt" : "SD offline"; break;
+        case Op::UNMOUNT: state_.outcome = "SD unmounted"; break;
+        case Op::REMOUNT: state_.outcome = state_.mounted ? "SD mounted" : "SD offline"; break;
+        default: state_.outcome = state_.status; break;
+      }
+    }
     state_.stack_min = uxTaskGetStackHighWaterMark(nullptr);
     xQueueOverwrite(snapshots_, &state_);
     if (fault_ && card) continue;
     if (xQueueReceive(requests_, &req, pdMS_TO_TICKS(500))) {
+      report = req.tracked;
+      prior_errors = state_.errors;
       if (req.op == Op::UNMOUNT || req.op == Op::REMOUNT) {
         paused_ = req.op == Op::UNMOUNT;
         immediate = true;
@@ -473,6 +514,7 @@ void Storage::page_(bool contacts, uint32_t offset, uint8_t filter, const char *
     if (!scan(contacts, [&](const char *path, uint32_t hash, Frame &frame) {
           if (!serve_writes_()) return;
           if (frame.unread) frame.row.flags |= UNREAD;
+          if (!archive && !directory_visible(frame.row, contacts, filter, channels)) return;
           if (!matches(frame.row, filter)) return;
           if (contacts && filter == 6 ? !channel_match(frame.row, channels, query) : !search_match(frame.row, query))
             return;
@@ -553,7 +595,10 @@ void Storage::history_(const char *key, uint32_t &offset, bool exporting, const 
   }
   Journal journal;
   auto result = journal.open(path);
-  if (result == Result::ABSENT) return;
+  if (result == Result::ABSENT) {
+    if (exporting) error_("No saved history");
+    return;
+  }
   if (result != Result::OK) {
     error_("History unavailable", true);
     return;
@@ -638,6 +683,7 @@ void Storage::cached_(Request &req) {
     const bool in_memory = !state_.mounted || volatile_[i];
     if (req.op == Op::LOAD && !in_memory) continue;
     if (req.op == Op::LOAD && !searching && (*key == 0 || contacts)) {
+      if (!directory_visible(r, contacts, req.row.flags, req.row.id)) continue;
       if (bool(r.flags & CONTACT) != contacts || !matches(r,req.row.flags)) continue;
       bool seen = false;
       for (unsigned j = 0; j < i; ++j)
@@ -715,6 +761,10 @@ void Storage::service_(Request &req) {
     case Op::READ:
     case Op::FLAGS:
     case Op::CLEAR:
+      if (req.op == Op::CLEAR && !state_.mounted) {
+        error_("Mount SD to clear");
+        break;
+      }
       if (!*key && req.op != Op::READ) break;
       cached_(req);
       if (state_.mounted) {

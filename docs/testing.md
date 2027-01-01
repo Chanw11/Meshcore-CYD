@@ -1,5 +1,7 @@
 # Validation
 
+On hardware, check the animated task label during a long search, SD export, BLE scan and delayed radio command. Check busy and failure notices. Swipe rows after scrolling, then cancel both confirmation dialogs. On a designated test companion, leave a disposable hashtag, verify the empty slot independently, restart and check Contacts and Channels. Confirm the SD archive remains accessible. Verify a stale slot or changed key prevents a write.
+
 With HA connected, check that Refresh channels leaves the same TCP client online. On a test radio with a spare slot, confirm a hashtag join, verify the name after power cycling, exchange text with an independently configured radio and check HA still receives unrelated traffic. Rejoin and verify no duplicate slot. Test rejection on a full radio. Do not change a personal radio for automated tests.
 
 Let the screen sleep and send separate channel and direct messages. Check sender, preview, dismissal, Open, timeout, preserved draft, mute, quiet hours, screen lock and a restored Wake channel preference. Check bottom tab labels and touch targets in both orientations.
@@ -40,7 +42,7 @@ Maintain an active TCP connection during a contact sync and a channel send. Chec
 
 ## Portrait UI
 
-Check calibration targets, both bottom corners and keyboard input in portrait and landscape. Check the Quick guide once after flashing and from More. Verify Older, Newer, Latest and Chat options on a long conversation.
+Check calibration targets, both bottom corners and keyboard input in portrait and landscape. Check the Quick guide after initial setup and manually from More. Confirm an OTA with the same rotation skips both setup screens. Verify Older, Newer, Latest and Chat options on a long conversation.
 
 ## Physical acceptance — all pending
 

@@ -40,6 +40,10 @@ void Controller::on_wire_(const meshcore_ble_bridge::RadioEvent &e) {
     message(e.target, e.name, e.sender, e.body, e.stamp, e.status, e.info, true);
   } else if (e.kind == "contact") {
     if (sd_->can_append()) contact(e.target, e.name, e.sender, e.info);
+  } else if (e.kind == "left") {
+    if (draft_key_ == e.target) draft_.clear();
+    if (page_ == CHANNELS || page_ == CHATS || page_ == CONTACTS) refresh_();
+    notice_(e.body);
   } else if (e.kind == "joined") {
     if (page_ == CHANNELS) {
       chat_ = {};
@@ -51,7 +55,7 @@ void Controller::on_wire_(const meshcore_ble_bridge::RadioEvent &e) {
     }
     notice_(e.body);
   } else if (e.kind == "status") {
-    if (page_ == CHANNELS) pending_ = true;
+    if (page_ == CHANNELS || page_ == CHATS) pending_ = true;
     notice_(e.body);
   }
   if (e.kind == "radio" || e.rssi < 0 || e.snr > -100)
@@ -121,7 +125,13 @@ void Controller::contact(const Str &target, const Str &name, const Str &kind, co
 
 void Controller::radio(const Str &name, int battery, int rssi, float snr, const Str &info, const Str &packet,
                        const Str &channel, bool wire) {
-  if (!wire) heartbeat_ = millis();
+  if (!wire) {
+    heartbeat_ = millis();
+    if (packet.empty() && !waiting_.empty()) {
+      waiting_.clear();
+      notice_(info.empty() ? "HA update received" : info.substr(0, 30));
+    }
+  }
   if (!name.empty()) node_ = name;
   if (battery >= 0) battery_ = battery;
   if (rssi < 0) {
@@ -150,7 +160,7 @@ void Controller::read_all() {
   if (sd_ && sd_->mark_read()) {
     if (online()) request_("read");
     refresh_();
-  }
+  } else notice_("Archive busy");
 }
 
 bool Controller::request_(const Str &op, const Str &target, const Str &body) {
@@ -166,8 +176,8 @@ bool Controller::request_(const Str &op, const Str &target, const Str &body) {
     return started;
   }
   if ((op == "antenna_start" || op == "antenna_stop") && !fresh_()) return receiving_();
-  if (op == "antenna_start" && !fresh_()) {
-    notice_("Use Mesh > Local mode");
+  if (op != "read" && !fresh_()) {
+    notice_("HA adapter unavailable");
     return false;
   }
   if (!online() || (op != "read" && (!link_->tcp_connected() || link_->remaining_seconds() != 0))) {
@@ -181,7 +191,12 @@ bool Controller::request_(const Str &op, const Str &target, const Str &body) {
       return false;
     }
     last_op_ = now;
-    notice_("Requested via HA");
+    waiting_ = op == "refresh" ? "HA: refresh contacts" : op == "history" ? "HA: import history" :
+               op == "stats" ? "HA: read stats" : op == "path" ? "HA: discover route" :
+               op == "trace" ? "HA: trace route" : op == "telemetry" ? "HA: telemetry" :
+               op == "status" ? "HA: repeater info" : "HA: " + op;
+    wait_at_ = now;
+    notice_("Request sent to HA");
   }
   fire_homeassistant_event("esphome.meshcore_cyd", {{"op", op}, {"target", target}, {"body", body}});
   return true;
@@ -312,6 +327,25 @@ void Controller::loop() {
     update_light_(now);
     return;
   }
+  int sx, sy;
+  if (tap_.take_swipe(sx, sy)) swipe_(sx, sy);
+  if (auto *result = sd_->take_result()) notice_(result);
+  if (!waiting_.empty() && (now - wait_at_ > 20000 || !online())) {
+    waiting_.clear();
+    notice_("No HA reply - check HA");
+  }
+  if (channel_mask_ != link_->visible_channels()) {
+    channel_mask_ = link_->visible_channels();
+    if (page_ == CHATS || page_ == CHANNELS) {
+      if (revealed_ >= 0) paint_ = true;
+      revealed_ = -1;
+      pending_ = true;
+    }
+  }
+  if (bar_ && now - progress_at_ >= 140) {
+    progress_at_ = now;
+    header_();
+  }
   if (preview_ && !touch_down_ && (now - preview_at_ >= 12000 || !on(SCREEN) || page_ == LOCKED ||
                                    page_ == CALIBRATE)) close_preview_();
   if (lv_display_get_inactive_time(nullptr) < 100) last_input_ = now;
@@ -346,6 +380,7 @@ void Controller::loop() {
              unsigned(esp_get_free_heap_size() / 1024), sd_->status());
     Str text = buf;
     if (millis() - notice_at_ < 5000 && !status_.empty()) text = status_;
+    if (sd_->progress()) text = Str(sd_->progress()) + Str(1 + now / 300 % 3, '.');
     if (strcmp(text.c_str(), lv_label_get_text(readout_))) lv_label_set_text(readout_, text.c_str());
   }
   if (drawn_dark_ != on(DARK_MODE) && !editor_) paint_ = true;
@@ -354,6 +389,7 @@ void Controller::loop() {
     action_ = 0;
     last_input_ = now;
     handle_(a);
+    if (bar_) header_();
   }
   if (now - slow_ >= 1000) {
     slow_ = now;
@@ -369,7 +405,7 @@ void Controller::loop() {
       pending_ = true;
     }
     const bool reading = page_ == THREAD && list_ && lv_obj_get_scroll_bottom(list_) > 10;
-    if (pending_ && !reading && !touch_down_ && !loading_ && page_ != COMPOSE &&
+    if (pending_ && !link_->scanning() && revealed_ < 0 && !reading && !touch_down_ && !loading_ && page_ != COMPOSE &&
         page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
     if (bar_) header_();
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD ||

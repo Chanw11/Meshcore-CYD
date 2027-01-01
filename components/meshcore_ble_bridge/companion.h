@@ -41,11 +41,43 @@ class Companion {
     return true;
   }
   uint32_t visible_channels() const { return visible_; }
+  void restore_visible(uint32_t mask) { visible_ = mask; }
+
+  // Require an explicit slot and verify the exact hashtag and key on the
+  // radio before clearing it. A stale archive row cannot authorize a write.
+  bool start_leave(unsigned slot, const std::string &name, uint32_t now) {
+    if (!slot || slot >= MAX_SLOTS || name.empty() || !start_channels(name, now)) return false;
+    leaving_ = true;
+    cursor_ = slot;
+    job_ = RECHECK;
+    return true;
+  }
+
+  std::string progress() const {
+    if (job_ == SCAN) {
+      std::string s = join_.empty() ? "Reading slot " : "Joining: slot ";
+      s += std::to_string(cursor_ + 1);
+      if (capacity_) s += "/" + std::to_string(std::min(capacity_, MAX_SLOTS));
+      return s;
+    }
+    if (job_ == RECHECK) return leaving_ ? "Checking channel" : "Checking free slot";
+    if (job_ == WRITE_SLOT) return leaving_ ? "Leaving channel" : "Saving channel";
+    if (job_ == READBACK) return leaving_ ? "Verifying removal" : "Verifying join";
+    if (queued() || sending() || (staged_.len && (staged_.data[0] == 2 || staged_.data[0] == 3)))
+      return sending() ? "Sending text" : "Waiting to send";
+    if (!rename_.empty()) return "Updating name";
+    if (requested_power_ != UNKNOWN) return "Updating power";
+    if (phase_ == SLOTS) return "Reading slot " + std::to_string(slot_ + 1) + "/" + std::to_string(slots_);
+    if (phase_ == CONTACTS) return "Reading contacts";
+    if (phase_ != LIVE) return "Reading radio";
+    return {};
+  }
   bool channels_active() const { return job_ != IDLE; }
   bool channel_pending() const { return channels_active() && (pending_ == 31 || pending_ == 32); }
   bool start_channels(const std::string &name, uint32_t now) {
     if (busy() || queued() || (!name.empty() && (!hashtag(name) || !derive_channel ||
         !derive_channel(name, join_key_)))) return false;
+    leaving_ = false;
     join_ = name;
     cursor_ = free_ = 0;
     job_ = SCAN;
@@ -78,7 +110,7 @@ class Companion {
   void reset() {
     if (channels_active()) finish_channels_("Interrupted - refresh");
     capacity_ = 0;
-    visible_ = UINT32_MAX;
+    // Keep the observed slot mask across BLE and TCP reconnects.
     while (queued()) discard_front_();
     memset(channel_keys_, 0, sizeof(channel_keys_));
     known_keys_ = 0;
@@ -144,6 +176,7 @@ class Companion {
         slot = slot * 10 + target[i] - '0';
       }
       if (slot > 255 || "c" + std::to_string(slot) != target) return false;
+      if (slot < MAX_SLOTS && !(visible_ & (1u << slot))) return false;
       p[0] = 3;
       p[2] = slot;
       offset = 7;
@@ -423,19 +456,21 @@ class Companion {
   static constexpr uint8_t DEPTH = 8, MAX_SLOTS = 32;
   enum Job { IDLE, SCAN, RECHECK, WRITE_SLOT, READBACK };
   Job job_{IDLE};
+  bool leaving_{};
   std::string join_;
   uint8_t join_key_[16]{}, cursor_{}, free_{}, capacity_{};
   uint32_t job_at_{}, visible_{UINT32_MAX};
 
   void finish_channels_(const char *message, bool joined = false) {
     RadioEvent e;
-    e.kind = joined ? "joined" : "status";
+    e.kind = joined ? (leaving_ ? "left" : "joined") : "status";
     e.body = message;
     if (joined) {
       e.target = "c" + std::to_string(cursor_);
       e.name = join_;
     }
     job_ = IDLE;
+    leaving_ = false;
     join_.clear();
     memset(join_key_, 0, sizeof(join_key_));
     emit_(e);
@@ -448,8 +483,11 @@ class Companion {
     f.data[1] = cursor_;
     f.len = 2;
     if (job_ == WRITE_SLOT) {
-      memcpy(f.data + 2, join_.data(), join_.size());
-      memcpy(f.data + 34, join_key_, 16);
+      // RadioFrame is zero-initialized. A leave writes a blank name and key.
+      if (!leaving_) {
+        memcpy(f.data + 2, join_.data(), join_.size());
+        memcpy(f.data + 34, join_key_, 16);
+      }
       f.len = 50;
     }
     pending_ = f.data[0];
@@ -483,11 +521,13 @@ class Companion {
     const bool empty = name.empty() && std::all_of(p + 34, p + 50, [](uint8_t v) { return v == 0; });
     const bool matches = name == join_ && !memcmp(p + 34, join_key_, 16);
     if (job_ == READBACK) {
+      if (leaving_) return finish_channels_(empty ? "Left channel" : "Removal unverified", empty);
       if (matches) return finish_channels_("Channel joined", true);
       return finish_channels_("Join unverified - refresh");
     }
     if (job_ == RECHECK) {
-      if (!cursor_ || !empty) return finish_channels_("Slot changed - retry");
+      if (leaving_ && empty) return finish_channels_("Already empty", true);
+      if (!cursor_ || (leaving_ ? !matches : !empty)) return finish_channels_("Slot changed - retry");
       job_ = WRITE_SLOT;
       return;
     }

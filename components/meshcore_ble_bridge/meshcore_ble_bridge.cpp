@@ -35,6 +35,9 @@ void MeshCoreBLEBridge::setup() {
   listener_.begin(TAG);
   link_.set_reconnect_interval(1000);
   link_.begin(TAG);
+  visible_pref_ = global_preferences->make_preference<uint32_t>(0x4D435653);
+  uint32_t visible;
+  if (visible_pref_.load(&visible)) radio_.restore_visible(visible);
   manual_release_ = global_preferences->make_preference<bool>(0x4D435048);  // MCPH
   bool manual = false;
   if (manual_release_.load(&manual) && manual)
@@ -244,7 +247,10 @@ void MeshCoreBLEBridge::write_command_(uint8_t *data, size_t len) {
 void MeshCoreBLEBridge::notification_(const uint8_t *data, size_t len) {
   if (!len || len > FRAME_LIMIT) return;
   const bool local_reply = radio_.owns_reply(data, len);
+  const auto before = radio_.visible_channels();
   radio_.receive(data, len, millis());
+  auto after = radio_.visible_channels();
+  if (after != before) visible_pref_.save(&after);
   if (local_reply || !link_.connected()) return;
   const uint8_t code = data[0];
   if (pause_pending_ && code < 0x80) pause_since_ = millis();

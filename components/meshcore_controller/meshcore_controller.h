@@ -118,8 +118,14 @@ class Controller final : public Component, public api::CustomAPIDevice {
   lv_indev_t *touch_input_{};
   ESPPreferenceObject calibration_pref_;
   TapGuard tap_;
+  int revealed_{-1};
+  bool from_swipe_{};
+  void swipe_(int x, int y);
+  uint32_t progress_at_{}, wait_at_{}, channel_mask_{UINT32_MAX};
+  Str waiting_;
+  lv_obj_t *indicator_{};
   TouchCalibration calibration_;
-  FirmwareId firmware_id_{};
+  bool show_guide_{true};
   void finish_calibration_();
   CalibrationSamples calibration_samples_{};
   uint32_t calibration_activity_{};

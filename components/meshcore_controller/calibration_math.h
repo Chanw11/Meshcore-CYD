@@ -34,14 +34,11 @@ inline bool TouchCalibration::valid(int angle) const {
          x_max - x_min >= 1200 && y_max - y_min >= 1200 && swap <= 1 && mirror_x <= 1 && mirror_y <= 1;
 }
 
-using FirmwareId = std::array<uint8_t, 32>;
-
 struct SavedCalibration {
   TouchCalibration touch;
-  FirmwareId firmware{};
-  bool matches(const FirmwareId &running, int rotation) const {
-    return touch.valid(rotation) && firmware == running;
-  }
+  // Preserve the alpha.17 NVS record size and ignore its former image hash.
+  std::array<uint8_t, 32> reserved{};
+  bool matches(int rotation) const { return touch.valid(rotation); }
 };
 
 // Samples are in screen order: top-left, top-right, bottom-left, bottom-right.

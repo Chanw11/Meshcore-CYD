@@ -37,3 +37,5 @@ Alpha.15 fixes blocked sends after push-only self telemetry and adds immediate s
 Alpha.16 reconciles temporary bubbles with archived delivery events before paging. Direct BLE sends remain local to CYD history. Host suites and alternate landscape generation passed. Portrait linked at 1,619,737 bytes flash and 77,234 bytes static RAM. Verify one received copy and one bubble on hardware.
 
 Alpha.17 adds verified hashtag joins, BLE channel refresh, four tabs, activity rows and wake previews. Portrait linked at 1,624,545 bytes flash and 77,706 bytes static RAM. Host suites and alternate display generation passed. Simulated slot tests stub the key derivation. Check hashtag interoperability, uninterrupted HA traffic, SD activity and message wake on hardware. See docs/testing.md.
+
+Alpha.18 adds ongoing operation feedback, swipe actions, confirmed hashtag removal and calibration reuse. Portrait linked at 1,630,905 bytes flash and 77,762 bytes static RAM. Host tests and alternate display generation passed. Verify gesture thresholds, progress readability, OTA calibration retention and companion readback on hardware.

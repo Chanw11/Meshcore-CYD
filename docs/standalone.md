@@ -5,10 +5,10 @@
 In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.17
+  meshcore_cyd_release: v0.1.0-alpha.18
 ~~~
 
-Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Calibrate once on the new build. No HA files or updater are required.
+Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Existing valid touch calibration carries over. No HA files or updater are required.
 
 ## Read a conversation
 
@@ -38,7 +38,17 @@ The queue holds three waiting messages in RAM. A direct message can have one pen
 - The radio stores the new channel. HA may retain a cached list until its next refresh. Existing SD history is indexed by slot, so a previously used slot may contain older messages.
 - **Wake channel** defaults to on. A saved off setting survives OTA. Change it in **More → Settings → Display & quiet hours**. Eligible incoming messages wake an unlocked screen with a 12-second sender and text preview. **Open** enters the thread and **Dismiss** returns to the prior screen. While editing, only Dismiss appears to protect the draft. Mute and quiet hours suppress waking. Locking the terminal hides preview content.
 
-After initial calibration the Quick guide appears once per firmware image. Reopen it from More. In a conversation, Older and Newer move one page at a time. Latest jumps to the newest page. Chat options opens search, mute, pin and export controls. The side arrows scroll within the current page.
+## Swipe actions and progress
+
+Swipe a row left by about a quarter of the portrait screen, lift and tap **Settings** or the red action. Tap **X** to close. Dragging vertically scrolls without selecting the row.
+
+- **Chats → Clear** deletes the local message journal after confirmation. A joined channel stays in Channels and future traffic can create a new conversation.
+- **Channels → Leave** removes a hashtag from the companion after confirmation. It affects all clients. It preserves local history under **More → Settings → SD archive → Browse chats by size**. Public and custom key channels cannot be removed this way.
+- **Contacts** lists people and nodes. Channels have their own tab. Use **Refresh channels** after changes from another client. The CYD remembers which slots were empty across restarts. HA may have its own cached directory.
+
+The activity line and task label cover searches, page loads, BLE operations, sends, SD actions and optional HA requests. Channel scans show the current slot and the total when available. An HA update can be a general status report. Check the result in HA if the request times out. Avoid repeating an unconfirmed command.
+
+The Quick guide appears automatically after initial calibration. Reopen it from More. In a conversation, Older and Newer move one page at a time. Latest jumps to the newest page. Chat options opens search, mute, pin and export controls. The side arrows scroll within the current page.
 
 ## Verify Public and #test
 

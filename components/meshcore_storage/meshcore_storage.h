@@ -36,12 +36,18 @@ class Storage : public Component {
   bool save_flags(const std::string &key, uint8_t flags) { return submit_(Op::FLAGS, key, flags); }
   bool export_chat(const std::string &key) { return submit_(Op::EXPORT, key); }
   bool clear_chat(const std::string &key) { return submit_(Op::CLEAR, key); }
-  void rebuild() { submit_(Op::REBUILD, ""); }
-  void self_test() { submit_(Op::TEST, ""); }
-  void unmount() { submit_(Op::UNMOUNT, ""); }
-  void remount() { submit_(Op::REMOUNT, ""); }
+  bool rebuild() { return submit_(Op::REBUILD, ""); }
+  bool self_test() { return submit_(Op::TEST, ""); }
+  bool unmount() { return submit_(Op::UNMOUNT, ""); }
+  bool remount() { return submit_(Op::REMOUNT, ""); }
   void on_record(std::function<void(const Record &, bool)> fn) { callback_ = std::move(fn); }
 
+  const char *progress() const { return activity_; }
+  const char *take_result() {
+    auto result = result_;
+    result_ = nullptr;
+    return result;
+  }
   bool mounted() const { return view_.mounted; }
   uint32_t unread_direct() const { return view_.direct; }
   uint32_t unread_channel() const { return view_.channel; }
@@ -62,15 +68,18 @@ class Storage : public Component {
 
  protected:
   enum class Op : uint8_t { APPEND, LOAD, READ, FLAGS, EXPORT, CLEAR, REBUILD, UNMOUNT, REMOUNT, LOG, TEST };
-  struct Request { Record row; uint32_t arg; Op op; };
+  struct Request { Record row; uint32_t arg; Op op; bool tracked{}; };
   struct Reply { Record row; bool live; };
   struct Stats {
     bool mounted{};
+    uint32_t completed{};
+    const char *outcome{};
     uint32_t total{}, free{}, messages{}, contacts{}, direct{}, channel{}, errors{}, last{};
     uint32_t alert_direct{}, alert_channel{}, stack_min{};
     const char *status{"Starting"};
   };
   Stats view_{};
+  const char *activity_{}, *result_{};
   uint32_t dropped_{};
   QueueHandle_t requests_{}, replies_{}, snapshots_{};
   uint16_t days_{365}, reserve_{64}, stats_days_{90}, diagnostic_days_{7};

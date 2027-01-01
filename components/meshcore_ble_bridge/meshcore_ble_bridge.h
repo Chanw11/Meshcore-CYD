@@ -42,6 +42,19 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
     return ready_ && !pause_pending_ && (tcp_connected() || local_ready()) &&
            radio_.start_channels(name, millis());
   }
+  bool leave(unsigned slot, const std::string &name) {
+    return ready_ && !pause_pending_ && (tcp_connected() || local_ready()) &&
+           radio_.start_leave(slot, name, millis());
+  }
+  std::string progress() const {
+    if (pause_pending_) return "Pausing HA";
+    if (handshake_) return "Connecting BLE";
+    if (!ready_) return {};
+    if (!tcp_connected() && !local_only_ && millis() - idle_since_ < 15000 && !radio_.ready())
+      return "Waiting for HA";
+    if (tcp_connected() && !radio_.channels_active() && !radio_.queued() && !radio_.sending()) return {};
+    return radio_.progress();
+  }
   uint32_t visible_channels() const { return radio_.visible_channels(); }
   bool scanning() const { return radio_.channels_active(); }
   bool rename(const std::string &name) { return local_ready() && radio_.rename(name); }
@@ -71,7 +84,7 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   uint16_t ha_pending_{};
   bool local_only_{}, was_tcp_{}, ha_contacts_{};
   PhoneRelease release_;
-  ESPPreferenceObject manual_release_;
+  ESPPreferenceObject manual_release_, visible_pref_;
   uint32_t initial_delay_{3000}, next_delay_{3000};
   uint32_t retry_started_{0}, retry_delay_{0};
   uint32_t handshake_started_{0}, write_started_{0};

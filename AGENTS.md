@@ -4,4 +4,8 @@ Start with README.md, PROJECT_STATUS.md and docs/architecture.md. Follow docs/te
 
 Never commit secrets, logs, dumps, firmware images or user archives. Use placeholder secrets locally for checks. Never flash hardware, format storage, overwrite companion radio data or perform destructive operations without explicit approval. Keep the bridge license. Verify both displays and API field parity after changes. Record simulated, linked and physical results separately. Update documentation and changelog, check staged files, commit and push verified milestones to the existing origin. Reserve semantic stable tags for tested releases.
 
+## Touchscreen feedback rule
+
+Every action that can take time must acknowledge the tap immediately, show the current task with a moving activity indicator or real measured progress, and show the result, rejection or timeout. Track actual work through the radio, storage or HA callback. Never claim success from queue admission. Keep feedback nonblocking and protect gestures from triggering destructive actions. Test delayed and failed operations as well as success.
+
 When preparing a public version, follow docs/updates.md. Keep the project version and pinned installer tag in sync, then publish the GitHub Release after validation.

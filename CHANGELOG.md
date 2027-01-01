@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.18
+
+- Show an animated activity line and the current task in the header. Channel scans report slot numbers. SD operations report completion from the worker.
+- Swipe left on Chats or Channels for Settings and Clear or Leave. Destructive actions require confirmation.
+- Keep channels out of Contacts. Leave verifies a hashtag before removing it from the companion, then reads the slot back. Clear deletes local history only.
+- Reuse valid calibration across firmware updates and skip the automatic guide after setup.
+
 ## 0.1.0-alpha.17
 
 - Join a hashtag from Channels > + Join. For #1, enter 1 after the prefilled #, tap Next and confirm Join channel. A matching channel opens without another write.

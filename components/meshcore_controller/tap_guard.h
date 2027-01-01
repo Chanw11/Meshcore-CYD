@@ -13,6 +13,8 @@ class TapGuard {
   void sample(int x, int y, uint32_t now) {
     if (!active_) {
       blocked_ = settling_ && now - ended_ < SETTLE_MS;
+      swipe_ok_ = !blocked_;
+      swipe_ = false;
       settling_ = false;
       active_ = true;
       started_ = now;
@@ -22,10 +24,12 @@ class TapGuard {
     }
     lifting_ = false;
     int dx = x - x_, dy = y - y_;
+    left_ = -dx;
+    if (dy > 16 || dy < -16 || dx > 12) swipe_ok_ = false;
     if (dx * dx + dy * dy >= DRAG_PX * DRAG_PX) blocked_ = true;
   }
   void scrolled() {
-    if (active_) blocked_ = true;
+    if (active_) { blocked_ = true; swipe_ok_ = false; }
   }
   void lift(uint32_t now) {
     if (!active_ || lifting_) return;
@@ -37,11 +41,19 @@ class TapGuard {
     if (lifting_ && now - ended_ >= RELEASE_MS) {
       active_ = lifting_ = false;
       settling_ = blocked_;
+      swipe_ = swipe_ok_ && left_ >= 52 && ended_ - started_ >= MIN_PRESS_MS;
       valid_ = !blocked_ && ended_ - started_ >= MIN_PRESS_MS;
     }
     return active_;
   }
   bool active() const { return active_; }
+  bool take_swipe(int &x, int &y) {
+    if (!swipe_) return false;
+    swipe_ = false;
+    x = x_;
+    y = y_;
+    return true;
+  }
   bool take(int left, int top, int right, int bottom) {
     bool accept = valid_ && x_ >= left && x_ <= right && y_ >= top && y_ <= bottom;
     valid_ = false;
@@ -49,7 +61,8 @@ class TapGuard {
   }
 
  private:
-  int x_{}, y_{};
+  int x_{}, y_{}, left_{};
+  bool swipe_ok_{}, swipe_{};
   uint32_t started_{}, ended_{};
   bool blocked_{}, active_{}, lifting_{}, settling_{}, valid_{};
 };
