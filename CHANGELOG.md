@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.14
+
+- Queue touchscreen texts alongside HA commands without an additional integration or planned disconnection.
+- Show separate green checks for companion acceptance and an observed channel repeat. Track direct ACKs by ID.
+- Replace unlabeled history arrows and Tools with named controls. Add a quick guide after calibration and under More.
+
 ## 0.1.0-alpha.13
 
 - Place sender and local timestamp above the message bubble and delivery status below it. Use 12 px captions and 14 px body text.

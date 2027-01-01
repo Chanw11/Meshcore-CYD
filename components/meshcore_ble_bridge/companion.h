@@ -26,8 +26,18 @@ class Companion {
  public:
   using Observer = std::function<void(const RadioEvent &)>;
   Observer observer;
+  using Encode = bool (*)(const uint8_t *, const uint8_t *, size_t, uint8_t *);
+  Encode encode_channel{};
   std::function<bool()> can_receive;
 
+  bool queued() const { return queued_count_ != 0; }
+  bool sending() const { return pending_ == 2 || pending_ == 3; }
+  bool owns_reply(const uint8_t *p, size_t n) const {
+    if (!n || n > FRAME_LIMIT) return false;
+    if (p[0] == 0x82 && n == 9 && awaiting_) return u32_(p + 1) == ack_id_;
+    return sending() && (p[0] == 1 || (pending_ == 3 && p[0] == 0) ||
+                         (pending_ == 2 && p[0] == 6 && n >= 10));
+  }
   bool busy() const { return pending_ || staged_.len || phase_ == VERIFY; }
   bool ready() const { return phase_ == LIVE; }
   bool expired(uint32_t now) const { return pending_ && now - issued_ >= 15000; }
@@ -40,6 +50,10 @@ class Companion {
   }
 
   void reset() {
+    while (queued()) discard_front_();
+    memset(channel_keys_, 0, sizeof(channel_keys_));
+    known_keys_ = 0;
+    for (auto &echo : echoes_) echo.len = 0;
     if (pending_ == 2 || pending_ == 3 || (staged_.len && (staged_.data[0] == 2 || staged_.data[0] == 3)))
       outgoing_("unknown");
     if (!rename_.empty()) status_("unknown", "Name change unverified");
@@ -80,13 +94,17 @@ class Companion {
     return true;
   }
 
-  bool send(const std::string &target, const std::string &body, uint32_t stamp, uint32_t now) {
-    if (!ready() || busy() || target.empty() || body.empty() || body.find('\0') != std::string::npos)
+  bool send(const std::string &target, const std::string &body, uint32_t stamp, uint32_t now,
+            bool shared = false) {
+    if (shared && queued_count_ == CAPACITY) return false;
+    if (!shared && (!ready() || busy())) return false;
+    if (target.empty() || body.empty() || body.find('\0') != std::string::npos)
       return false;
     if (!stamp && time_) stamp = time_ + (now - time_at_) / 1000;
     if (!stamp || stamp > 0x7fffffff) return false;
     const bool channel = target.size() >= 2 && target.size() <= 4 && target.front() == 'c';
-    auto *p = staged_.data;
+    RadioFrame frame;
+    auto *p = frame.data;
     size_t offset;
     if (channel) {
       if (self_.empty() || body.size() + self_.size() > 158) return false;
@@ -100,6 +118,12 @@ class Companion {
       p[2] = slot;
       offset = 7;
     } else {
+      if (shared) {
+        // One local ACK slot. Do not overwrite a pending direct delivery.
+        if (pending_ == 2) return false;
+        for (unsigned i = 0; i < queued_count_; ++i)
+          if (outbox_[(front_ + i) % CAPACITY].frame.data[0] == 2) return false;
+      }
       if (awaiting_ || body.size() > 160 || (target.size() != 12 && target.size() != 64)) return false;
       for (size_t i = 0; i < target.size(); ++i) {
         unsigned char c = target[i];
@@ -115,13 +139,35 @@ class Companion {
     p[1] = 0;
     memcpy(p + 3, &stamp, 4);
     memcpy(p + offset, body.data(), body.size());
-    staged_.len = offset + body.size();
+    frame.len = offset + body.size();
+    if (shared) {
+      auto &item = outbox_[(front_ + queued_count_) % CAPACITY];
+      item = {frame, target, now};
+      ++queued_count_;
+      return true;
+    }
+    staged_ = frame;
     sent_ = outgoing_frame_(p, staged_.len);
     sent_.target = target;
     return true;
   }
 
+  // TCP stays open. Dispatch at a complete HA command boundary only.
+  // Never call next() in shared mode: HA owns directory and inbox reads.
+  RadioFrame next_shared(uint32_t now, bool ha_pending, bool partial, bool writing) {
+    if (!queued() || busy() || ha_pending || partial || writing) return {};
+    auto &item = outbox_[front_];
+    auto frame = item.frame;
+    sent_ = outgoing_frame_(frame.data, frame.len);
+    sent_.target = item.target;
+    pending_ = frame.data[0];
+    issued_ = now;
+    pop_front_();
+    return frame;
+  }
+
   void tick(uint32_t now) {
+    while (queued() && now - outbox_[front_].at >= 15000) discard_front_();
     if (awaiting_ && now - ack_start_ >= ack_limit_) {
       awaiting_ = false;
       ack_.status = "unconfirmed";
@@ -176,6 +222,7 @@ class Companion {
       emit_(ack_);
     }
     if (code == 0x88 && n >= 4) {
+      observe_repeat_(p + 3, n - 3, now);
       RadioEvent e;
       e.kind = "radio";
       e.status = "ble";
@@ -188,9 +235,22 @@ class Companion {
       emit_(e);
     }
     if (code == 3 || code == 0x8a) contact_(p, n);
-    if (code == 18 && n >= 34) channel_(p);
+    if (code == 18 && n >= 34) {
+      channel_(p);
+      if (p[1] < MAX_SLOTS) {
+        known_keys_ &= ~(1u << p[1]);
+        if (n == 50 && p[2]) {
+          memcpy(channel_keys_[p[1]], p + 34, 16);
+          known_keys_ |= 1u << p[1];
+        }
+      }
+    }
     if (code == 9 && n >= 5) {
       uint32_t ts = u32_(p + 1);
+      if (ts >= 1577836800U && ts <= 0x7fffffff) {
+        time_ = ts;
+        time_at_ = now;
+      }
       if (ts >= 1577836800U && ts <= 0x7fffffff) {
         RadioEvent e;
         e.kind = "clock";
@@ -214,8 +274,7 @@ class Companion {
     bool msg = code == 7 || code == 8 || code == 16 || code == 17 || code == 27;
     if (msg && code != 27) incoming_(p, n);
     if (!pending_ || code >= 0x80) return;
-    // A TCP request cannot be in flight here. Only a matching terminal reply
-    // allows the listener to accept another session.
+    // The bridge holds further TCP commands until this local request finishes.
     if (code != 1) {
       switch (pending_) {
         case 22: if (code != 13 || n < 4) return; break;
@@ -289,6 +348,7 @@ class Companion {
         break;
       case 2:
       case 3:
+        if (cmd == 3 && code == 0) remember_channel_(now);
         outgoing_(code == 1 ? "failed" : "accepted");
         if (code == 6 && u32_(p + 2)) {
           ack_ = sent_;
@@ -306,6 +366,77 @@ class Companion {
   static constexpr uint8_t DEPTH = 8, MAX_SLOTS = 32;
   static constexpr int UNKNOWN = -128;
   int power_{UNKNOWN}, maximum_{UNKNOWN}, requested_power_{UNKNOWN};
+  // Only match our own accepted channel sends. The radio's raw RX event
+  // includes the flood path and the unchanged encrypted message bytes.
+  struct Echo {
+    RadioEvent message;
+    uint32_t at{};
+    uint8_t bytes[176]{};
+    size_t len{};
+  };
+  Echo echoes_[3];
+  unsigned next_echo_{};
+  uint8_t channel_keys_[MAX_SLOTS][16]{};
+  uint32_t known_keys_{};
+
+  void remember_channel_(uint32_t now) {
+    if (!encode_channel || sent_.target.empty() || self_.empty()) return;
+    unsigned slot = 0;
+    for (size_t i = 1; i < sent_.target.size(); ++i) slot = slot * 10 + sent_.target[i] - '0';
+    if (slot >= MAX_SLOTS || !(known_keys_ & (1u << slot))) return;
+    // MeshCore BaseChatMesh::sendGroupMessage, plain text type 0.
+    uint8_t plain[176]{};
+    std::string line = self_ + ": " + sent_.body;
+    if (line.size() > 160) return;
+    memcpy(plain, &sent_.stamp, 4);
+    memcpy(plain + 5, line.data(), line.size());
+    size_t len = (5 + line.size() + 15) & ~size_t(15);
+    auto &echo = echoes_[next_echo_++ % 3];
+    echo.len = 0;
+    if (!encode_channel(channel_keys_[slot], plain, len, echo.bytes)) return;
+    echo.at = now;
+    echo.message = sent_;
+    echo.len = len;
+  }
+
+  void observe_repeat_(const uint8_t *raw, size_t n, uint32_t now) {
+    if (n < 2 || (raw[0] >> 2) != 5 || (raw[0] & 3) > 1) return;
+    size_t pos = (raw[0] & 3) == 0 ? 5 : 1;  // optional transport codes
+    if (pos >= n) return;
+    const uint8_t path = raw[pos++];
+    const unsigned hops = path & 63, width = 1 + (path >> 6);
+    if (!hops || width > 3 || hops * width > 64) return;
+    pos += hops * width + 3;  // channel identifier and two-byte MAC
+    if (pos >= n) return;
+    for (auto &echo : echoes_) {
+      if (echo.len != n - pos || now - echo.at > 60000 ||
+          memcmp(echo.bytes, raw + pos, echo.len)) continue;
+      echo.len = 0;
+      echo.message.status = "repeated";
+      echo.message.info = std::to_string(hops) + " hops";
+      emit_(echo.message);
+      break;
+    }
+  }
+
+  struct QueuedText { RadioFrame frame; std::string target; uint32_t at{}; };
+  static constexpr unsigned CAPACITY = 3;
+  QueuedText outbox_[CAPACITY];
+  unsigned front_{}, queued_count_{};
+  void pop_front_() {
+    outbox_[front_] = {};
+    front_ = (front_ + 1) % CAPACITY;
+    --queued_count_;
+  }
+  void discard_front_() {
+    auto &item = outbox_[front_];
+    auto event = outgoing_frame_(item.frame.data, item.frame.len);
+    event.target = item.target;
+    event.status = "failed";
+    event.info = "Not transmitted";
+    pop_front_();
+    emit_(event);
+  }
   RadioFrame staged_, queue_[DEPTH];
   uint8_t head_{}, count_{}, slot_{}, slots_{}, pending_{};
   Phase phase_{QUERY};

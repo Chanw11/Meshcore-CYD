@@ -49,4 +49,4 @@ Run `python tests/ha_test.py -v` in the project virtual environment for host sim
 
 ## Terminal synchronization
 
-The radio action includes packet and channel strings. The adapter sends a heartbeat every 30 seconds, including during lengthy directory transfers. After 90 seconds without a heartbeat, the terminal blocks send requests through the adapter. For a single-channel test open that channel's options and select Test this channel. Only packets carrying matching decoded channel metadata contribute. Use all sources when this metadata is unavailable.
+The radio action includes packet and channel strings. The adapter sends a heartbeat every 30 seconds, including during lengthy directory transfers. Text sends use the CYD queue regardless of the adapter heartbeat. For a single-channel test open that channel's options and select Test this channel. Only packets carrying matching decoded channel metadata contribute. Use all sources when this metadata is unavailable.

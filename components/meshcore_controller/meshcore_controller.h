@@ -54,7 +54,7 @@ enum Page {
   LOG_TESTS,
   HARDWARE,
   SEARCH_EDIT, RESULTS, ARCHIVE_LIST, GRAPH, ACTIVITY, RENAME_EDIT, ROUTE, POWER_EDIT,
-  CHANNELS, MORE_MENU, SEND_PROMPT, SENDING, CALIBRATE
+  CHANNELS, MORE_MENU, TIPS, CALIBRATE
 };
 
 class Controller final : public Component, public api::CustomAPIDevice {
@@ -135,9 +135,8 @@ class Controller final : public Component, public api::CustomAPIDevice {
   MirrorWindow mirrors_;
   Activity activity_;
   bool drawn_dark_{true};
-  bool channel_search_{}, resume_tcp_{};
-  uint32_t send_start_{};
-  Str channel_query_, recent_search_[3], send_error_;
+  bool channel_search_{};
+  Str channel_query_, recent_search_[3];
   int width_() const { return screen_width(calibration_.rotation); }
   int height_() const { return screen_height(calibration_.rotation); }
   Str query_, rename_, prior_name_;

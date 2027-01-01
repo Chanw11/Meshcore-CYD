@@ -29,3 +29,5 @@ Alpha.11 adds queued TCP handoff and persistent dark mode and panel inversion sw
 Alpha.12 adds menu gesture filtering. Portrait firmware linked at 1,601,817 bytes flash and 74,370 bytes static RAM. Alternate landscape source generation and host tests passed. Physical tap, release and drag checks are pending.
 
 Alpha.13 separates chat captions from message bodies. Portrait firmware linked at 1,613,625 bytes flash and 74,370 bytes static RAM. Landscape generation and host tests passed. Check wrapping and contrast on the physical panel.
+
+Alpha.14 adds shared BLE text queueing, repeat and ACK indicators and a first-boot guide. Portrait build used 1,615,509 bytes flash and 76,594 bytes static RAM. Alternate landscape generation and host suites passed. Repeat matching tests use a simulated encoder. Live radio echoes, TCP concurrency, runtime heap and display verification are pending.

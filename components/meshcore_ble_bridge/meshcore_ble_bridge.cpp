@@ -4,6 +4,7 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include <algorithm>
+#include <aes/esp_aes.h>
 
 namespace esphome::meshcore_ble_bridge {
 
@@ -11,6 +12,17 @@ static constexpr const char *TAG = "meshcore_bridge";
 using esp32_ble_tracker::ESPBTUUID;
 
 void MeshCoreBLEBridge::setup() {
+  // Encode only locally authored text with the authenticated companion's
+  // channel material. No key or plaintext is sent to a logging interface.
+  radio_.encode_channel = [](const uint8_t *key, const uint8_t *plain, size_t len, uint8_t *out) {
+    esp_aes_context aes;
+    esp_aes_init(&aes);
+    bool ok = esp_aes_setkey(&aes, key, 128) == 0;
+    for (size_t i = 0; ok && i < len; i += 16)
+      ok = esp_aes_crypt_ecb(&aes, ESP_AES_ENCRYPT, plain + i, out + i) == 0;
+    esp_aes_free(&aes);
+    return ok;
+  };
   listener_.begin(TAG);
   link_.set_reconnect_interval(1000);
   link_.begin(TAG);
@@ -46,6 +58,7 @@ void MeshCoreBLEBridge::reset_ble_() {
 bool MeshCoreBLEBridge::set_local_only(bool value) {
   // Reserve the next command boundary. Passive notifications can keep
   // last_io() fresh indefinitely, even with no HA command outstanding.
+  if (value && (radio_.queued() || radio_.sending())) return false;
   if (value && !local_only_ && link_.connected()) {
     pause_pending_ = true;
     pause_since_ = millis();
@@ -137,6 +150,7 @@ void MeshCoreBLEBridge::loop() {
   if (!accept) listener_.close();
   if (!link_.connected()) {
     if (was_tcp_) {
+      if (radio_.sending()) return;
       // Never let a delayed response from a lost session satisfy a local query.
       if (ha_pending_ || writing_) return retry_("TCP disconnected during command");
       was_tcp_ = false;
@@ -159,8 +173,15 @@ void MeshCoreBLEBridge::loop() {
     return;
   }
   link_.flush_tx();
-  if (!writing_ && link_.connected())
-    read_command_();
+  if (!link_.connected() || writing_ || radio_.sending()) return;
+  if (radio_.queued()) {
+    auto text = radio_.next_shared(now, ha_pending_ != 0, !frame_.empty(), writing_);
+    if (text.len) return write_command_(text.data, text.len);
+    // Keep an incomplete frame moving, but leave new commands in the
+    // TCP receive buffer until HA's outstanding replies are delivered.
+    if (frame_.empty()) return;
+  }
+  read_command_();
 }
 
 void MeshCoreBLEBridge::read_command_() {
@@ -208,8 +229,9 @@ void MeshCoreBLEBridge::write_command_(uint8_t *data, size_t len) {
 
 void MeshCoreBLEBridge::notification_(const uint8_t *data, size_t len) {
   if (!len || len > FRAME_LIMIT) return;
+  const bool local_reply = radio_.owns_reply(data, len);
   radio_.receive(data, len, millis());
-  if (!link_.connected()) return;
+  if (local_reply || !link_.connected()) return;
   const uint8_t code = data[0];
   if (pause_pending_ && code < 0x80) pause_since_ = millis();
   if (code < 0x80 && ha_pending_ && !(ha_contacts_ && (code == 2 || code == 3))) {

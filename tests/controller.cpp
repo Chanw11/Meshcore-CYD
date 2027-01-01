@@ -90,6 +90,8 @@ int main() {
   traffic.advance(900000);
   for (int n : traffic.minute) assert(n == 0);
   assert(traffic.direct == 1 && traffic.channels == 1);
+  assert(!strcmp(delivery("accepted"), "Sent"));
+  assert(!strcmp(delivery("repeated"), "Sent / Repeated"));
   assert(!strcmp(delivery("ack"), "ACK received") && strcmp(delivery("sent"), "ACK received"));
   Pulse p;
   uint32_t now = 0xffffff00;

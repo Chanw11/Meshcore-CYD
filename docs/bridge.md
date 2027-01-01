@@ -11,6 +11,12 @@ Disconnect the phone from MeshCore before pairing. After the **Companion BLE** e
 
 **Network boundary.** Companion TCP is plaintext. The firmware checks one IPv4 host and closes the listener while that client is connected. An address check cannot authenticate a process on that host. Restrict the port with network firewall rules, isolate untrusted peers and never forward this port to the Internet. A trusted client can issue privileged companion commands. Never log packet contents or run another MeshCore client on the HA host during operation.
 
+## Shared sends
+
+The bridge serializes touchscreen texts with HA commands. It consumes the response to a local send and forwards unrelated push events. TCP backpressure holds new commands during this short transaction. A stalled BLE write or response timeout still triggers normal failure recovery.
+
+For repeat detection the bridge holds up to 32 channel keys in RAM during the authenticated session. It uses the ESP-IDF AES driver to encode only its own outbound channel text according to [MeshCore group framing](https://github.com/meshcore-dev/MeshCore/blob/0ec9083/src/helpers/BaseChatMesh.cpp). It compares the encrypted body with raw flood copies. Keys stay out of logs, HA events and the SD archive. This is a traffic indicator, not sender authentication.
+
 ## Lifecycle
 
 - The CYD uses passive scanning, one BLE slot and keyboard-only passkey authentication. It requests MITM-protected encryption. It waits for authentication, Nordic UART characteristics, a usable MTU and the notification descriptor write before serving TCP. When a bonded reconnect produces no pairing event, a successful MITM-protected read of the notification descriptor after five seconds also verifies the link. ESPHome owns MTU exchange and the descriptor write. The setup deadline after a BLE connect event is 30 seconds.

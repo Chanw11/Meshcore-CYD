@@ -67,6 +67,7 @@ void Controller::finish_calibration_() {
     return;
   }
 
+  const bool first_boot = calibration_required_;
   const char *result = "Calibration rejected. Try again.";
   if (plausible) {
     calibration_ = next;
@@ -75,7 +76,7 @@ void Controller::finish_calibration_() {
     calibration_required_ = false;
     result = saved ? "Touch calibration saved" : "Calibration applied for this session";
   }
-  go_(HARDWARE);
+  go_(first_boot && plausible ? TIPS : HARDWARE);
   notice_(result);
 }
 

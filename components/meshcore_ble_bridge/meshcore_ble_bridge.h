@@ -34,6 +34,8 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   bool local_only() const { return local_only_; }
   bool set_local_only(bool value);
   bool send_text(const std::string &target, const std::string &body, uint32_t stamp) {
+    if (ready_ && tcp_connected() && !local_only_)
+      return radio_.send(target, body, stamp, millis(), true);
     return local_ready() && radio_.send(target, body, stamp, millis());
   }
   bool rename(const std::string &name) { return local_ready() && radio_.rename(name); }

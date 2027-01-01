@@ -19,7 +19,7 @@ void Controller::bind(bool display_ok, Archive &sd, Bridge &link, time::RealTime
   in_ = inputs;
   numbers_ = settings;
   toggles_ = toggles;
-  link.can_receive([this]() { return page_ != SENDING && sd_ && sd_->can_append(); });
+  link.can_receive([this]() { return sd_ && sd_->can_append(); });
   link.on_event([this](const meshcore_ble_bridge::RadioEvent &e) { on_wire_(e); });
   sd.on_record([this](const Record &r, bool live) { receive_(r, live); });
   if (!display_ok || !lv_display_get_default()) return;
@@ -133,13 +133,10 @@ void Controller::read_all() {
 }
 
 bool Controller::request_(const Str &op, const Str &target, const Str &body) {
-  if (op == "send" && !link_->tcp_connected()) {
+  if (op == "send") {
     uint32_t ts = clock_->now().is_valid() ? clock_->timestamp_now() : 0;
-    if (!link_->local_ready() || !link_->send_text(target, body, ts)) {
-      notice_("Check BLE, clock or busy radio");
-      return false;
-    }
-    notice_("Submitted to companion");
+    if (!link_->send_text(target, body, ts)) return false;
+    notice_(link_->tcp_connected() ? "Queued for radio" : "Submitted to companion");
     return true;
   }
   if (op == "refresh" && !link_->tcp_connected()) {
@@ -148,7 +145,7 @@ bool Controller::request_(const Str &op, const Str &target, const Str &body) {
     return started;
   }
   if ((op == "antenna_start" || op == "antenna_stop") && !fresh_()) return receiving_();
-  if ((op == "send" || op == "antenna_start") && !fresh_()) {
+  if (op == "antenna_start" && !fresh_()) {
     notice_("Use Mesh > Local mode");
     return false;
   }
@@ -215,7 +212,7 @@ void Controller::receive_(const Record &r, bool live) {
     if (offset_ || (list_ && lv_obj_get_scroll_bottom(list_) > 10)) {
       ++offset_;
       changed_ = true;
-      notice_("New message - tap Now");
+      notice_("New message - tap Latest");
     } else
       pending_ = true;
   } else if ((page_ == CHANNELS && channel_key(r.key)) || (page_ == CHATS && !(r.flags & CONTACT)) || (page_ == CONTACTS && (r.flags & CONTACT))) {
@@ -319,22 +316,6 @@ void Controller::loop() {
     if (strcmp(text.c_str(), lv_label_get_text(readout_))) lv_label_set_text(readout_, text.c_str());
   }
   if (drawn_dark_ != on(DARK_MODE) && !editor_) paint_ = true;
-  if (resume_tcp_ && link_->set_local_only(false)) resume_tcp_ = false;
-  if (page_ == SENDING && !action_) {
-    if (now - send_start_ > 60000) {
-      resume_tcp_ = true;
-      go_(COMPOSE);
-      send_error_ = "Timed out";
-    } else if (link_->local_ready() && link_->local_only()) {
-      // Never retry after issuing a send. The bridge holds TCP until the
-      // staged command and its response have finished.
-      bool sent = request_("send", draft_key_, draft_);
-      resume_tcp_ = true;
-      if (sent) draft_.clear();
-      else send_error_ = "Busy / clock";
-      go_(sent ? THREAD : COMPOSE);
-    }
-  }
   if (action_) {
     int a = action_;
     action_ = 0;
@@ -356,7 +337,6 @@ void Controller::loop() {
     }
     if (pending_ && !touch_down_ && !loading_ && page_ != COMPOSE && page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
     if (bar_) header_();
-    if (page_ == SENDING) paint_ = true;
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD ||
         page_ == RADIO || page_ == MESH) paint_ = true;
   }

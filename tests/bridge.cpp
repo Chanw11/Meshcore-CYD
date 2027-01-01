@@ -147,7 +147,79 @@ static void test_radio() {
   assert(events.size() == size + 1 && !radio.replay_waiting());
 }
 
+static void test_shared_sends() {
+  Companion radio;
+  std::vector<RadioEvent> events;
+  radio.observer = [&](const RadioEvent &e) { events.push_back(e); };
+  // Test the packet matching boundary independently of ESP-IDF's AES driver.
+  radio.encode_channel = [](const uint8_t *key, const uint8_t *plain, size_t n, uint8_t *out) {
+    assert(key[0] == 42 && n == 16);
+    memcpy(out, plain, n);
+    return true;
+  };
+  uint8_t self[59]{5};
+  self[58] = 'A';
+  radio.receive(self, sizeof(self), 1);
+  uint8_t channel[50]{18, 1, '#', 't', 'e', 's', 't'};
+  channel[34] = 42;
+  radio.receive(channel, sizeof(channel), 2);
+  assert(radio.send("c1", "Hi", 123, 10, true));
+  assert(radio.send("010203040506", "Hey", 124, 11, true));
+  assert(!radio.send("010203040506", "Blocked", 125, 12, true));
+  assert(radio.send("c1", "Bye", 126, 13, true));
+  assert(!radio.send("c1", "Overflow", 127, 14, true));
+  assert(!radio.next_shared(15, true, false, false).len);
+  assert(!radio.next_shared(16, false, true, false).len);
+  assert(!radio.next_shared(17, false, false, true).len);
+  auto next = [&](uint32_t now) { return radio.next_shared(now, false, false, false); };
+  assert(next(18).data[0] == 3 && radio.sending());
+  assert(!next(19).len);
+  uint8_t push[]{0x83}, ok[]{0}, dm[]{6, 0, 1, 2, 3, 4, 0, 0, 0, 0};
+  assert(!radio.owns_reply(push, 1) && !radio.owns_reply(dm, sizeof(dm)));
+  radio.receive(push, 1, 20);
+  assert(radio.owns_reply(ok, 1));
+  radio.receive(ok, 1, 21);
+  assert(!radio.owns_reply(ok, 1) && events.back().status == "accepted");
+  assert(next(22).data[0] == 2);
+  assert(!radio.owns_reply(ok, 1) && radio.owns_reply(dm, sizeof(dm)));
+  radio.receive(dm, sizeof(dm), 23);
+  uint8_t raw[25]{0x88, 4, 150, 0x15, 1, 34, 0, 0, 0, 123, 0, 0, 0, 0, 'A', ':', ' ', 'H', 'i'};
+  auto repeats = [&]() {
+    return std::count_if(events.begin(), events.end(), [](const auto &e) { return e.status == "repeated"; });
+  };
+  raw[4] = 0;
+  radio.receive(raw, sizeof(raw), 24);
+  raw[4] = 1;
+  raw[18] = 'o';
+  radio.receive(raw, sizeof(raw), 25);
+  assert(!repeats());
+  raw[18] = 'i';
+  radio.receive(raw, sizeof(raw), 26);
+  radio.receive(raw, sizeof(raw), 27);
+  assert(repeats() == 1);
+  assert(next(28).data[0] == 3);
+  uint8_t ack[]{0x82, 1, 2, 3, 4, 0, 0, 0, 0};
+  assert(radio.owns_reply(ack, sizeof(ack)));
+  radio.receive(ack, sizeof(ack), 29);
+  assert(events.back().status == "delivered" && radio.sending());
+  assert(!radio.owns_reply(ack, sizeof(ack)));
+  radio.receive(ok, 1, 30);
+  assert(!radio.sending() && !next(31).len);
+  raw[9] = 126;
+  memcpy(raw + 17, "Bye", 3);
+  radio.receive(raw, sizeof(raw), 61031);
+  assert(repeats() == 1);
+  assert(radio.send("c1", "Expire", 125, 62000, true));
+  radio.tick(77000);
+  assert(events.back().status == "failed" && !next(77001).len);
+  assert(radio.send("c1", "Lost", 126, 78000, true));
+  assert(next(78001).len);
+  radio.reset();
+  assert(events.back().status == "unknown" && !next(78002).len);
+}
+
 int main() {
+  test_shared_sends();
   test_radio();
   assert(pause_step(false, false, false, true, 0) == PauseStep::TAKE_CONTROL);
   assert(pause_step(true, true, true, true, 2) == PauseStep::WAIT);

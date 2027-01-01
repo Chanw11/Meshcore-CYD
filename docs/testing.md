@@ -28,11 +28,11 @@ In More and a long conversation, start a drag on a button, reverse direction, an
 
 ## Handoff and panel checks
 
-Test a continuous stream of passive BLE packets while requesting Pause HA & send. Verify pending HA responses finish before the switch. Confirm that timeout returns the draft without sending, and verify reconnect after one accepted submission. Check both color controls across power cycles and test the keyboard on each panel type.
+Maintain an active TCP connection during a contact sync and a channel send. Check that HA receives its own replies and passive events. Verify the receiver sees a single transmission. Test a matching repeater copy, zero-hop copy, unrelated payload and a direct ACK. Repeat in both display themes.
 
 ## Portrait UI
 
-Check four calibration targets, both bottom corners and keyboard input in portrait and landscape. Test a known UTC timestamp in winter and summer against New York time. On a configured test channel, verify the one-send confirmation, cancel, radio busy, acceptance and HA reconnect paths. Confirm that the draft survives cancellation and that each successful submission reaches a second radio exactly once.
+Check calibration targets, both bottom corners and keyboard input in portrait and landscape. Check the Quick guide once after flashing and from More. Verify Older, Newer, Latest and Chat options on a long conversation.
 
 ## Physical acceptance — all pending
 

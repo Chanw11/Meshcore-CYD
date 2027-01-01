@@ -136,8 +136,9 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
   lv_obj_set_scrollable(b, false);
   auto *l = lv_label_create(b);
   lv_obj_set_style_text_color(l, lv_color_hex(neutral && !dark ? 0x101820 : 0xFFFFFF), 0);
+  if (w < 100 && label.size() >= 5) lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
   lv_label_set_text(l, label.c_str());
-  lv_obj_set_width(l, w - 10);
+  lv_obj_set_width(l, w - (w < 100 ? 4 : 10));
   lv_obj_set_style_text_align(l, parent != list_ && w < 200 ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
   lv_obj_set_style_text_line_space(l, 1, 0);
   if (h) {
@@ -204,7 +205,12 @@ void Controller::message_bubble_(const Record &record, int action) {
   if (outgoing) {
     const Str meta = record.meta;
     const Str state = meta.substr(0, meta.find(' '));
-    caption(delivery(state), state == "failed" ? (on(DARK_MODE) ? 0xFF9696 : 0xA31929) : accent);
+    const bool repeated = state == "repeated" || (state == "sent" && meta.find("Copies heard ") != Str::npos &&
+                          meta.find("Copies heard 0") == Str::npos);
+    const bool confirmed = repeated || state == "accepted" || state == "sent" || state == "delivered" || state == "ack";
+    Str label = repeated ? LV_SYMBOL_OK " Sent  " LV_SYMBOL_OK " Repeated" : Str(delivery(state));
+    if (confirmed && !repeated) label = LV_SYMBOL_OK " " + label;
+    caption(label, confirmed ? accent : state == "failed" ? (on(DARK_MODE) ? 0xFF9696 : 0xA31929) : muted);
   }
   y_ += 6;
 }
@@ -250,7 +256,7 @@ void Controller::header_() {
   if (!status_.empty() && millis() - notice_at_ < 3200)
     text = status_;
   else if (changed_)
-    text = "New message / Tap Now";
+    text = "New message / Tap Latest";
   if (strcmp(lv_label_get_text(bar_), text.c_str())) lv_label_set_text(bar_, text.c_str());
 }
 
@@ -293,15 +299,13 @@ void Controller::draw_() {
     compose_();
     return;
   }
-  if (page_ == SEND_PROMPT || page_ == SENDING) {
-    button_(root_, 6, 6, w - 12, 42, display_name(chat_), 0, TILE);
-    button_(root_, 6, 52, w - 12, 50, page_ == SENDING ?
-            (Str(link_->pausing() ? "Waiting for HA" : !link_->ble_ready() ? "Reconnecting BLE" : "Starting radio") +
-             "  " + to_string((millis() - send_start_) / 1000) + "s") :
-            "Pause HA for one send?\nHA access resumes after.", 0, TILE);
-    button_(root_, 6, 106, w - 12, 42, draft_, 0, TILE);
-    if (page_ == SEND_PROMPT) button_(root_, 6, h - 86, w - 12, 39, "Pause HA & send", OK, GREEN);
-    button_(root_, 6, h - 43, w - 12, 39, "Back to draft", BACK);
+  if (page_ == TIPS) {
+    const int step = (h - 84) / 3;
+    button_(root_, 4, 2, w - 8, 34, "Quick guide", 0, GREEN);
+    button_(root_, 4, 38, w - 8, step - 3, "Channels: pick a chat.\nWrite: type and tap Send.", 0, TILE);
+    button_(root_, 4, 38 + step, w - 8, step - 3, "Older / Newer: turn pages.\nSwipe up to scroll.", 0, TILE);
+    button_(root_, 4, 38 + 2 * step, w - 8, step - 3, "Chat options: find, pin, mute.\n" LV_SYMBOL_OK " Sent    " LV_SYMBOL_OK " Repeated", 0, TILE);
+    button_(root_, 4, h - 43, w - 8, 40, "Open chats", NAV + CHATS, GREEN);
     return;
   }
   if (page_ == LOCKED) {
@@ -345,8 +349,14 @@ void Controller::draw_() {
     } else if (page_ == CHATS) tool(0, "Find", NAV + SEARCH_EDIT);
     else if (page_ == CONTACTS) tool(0, "Sync", REFRESH);
     else tool(0, "Back", BACK);
-    if (page_ == THREAD)
-      tool(1, offset_ || changed_ ? "Now" : "Tools", offset_ || changed_ ? LATEST : NAV + OPTIONS, GREEN);
+    if (page_ == THREAD) {
+      const int start = w / 4;
+      const int step = (w - start) / (offset_ ? 3 : 2);
+      button_(root_, start + 1, 31, step - 2, 35, offset_ || changed_ ? "Latest" : "Chat options",
+              offset_ || changed_ ? LATEST : NAV + OPTIONS, GREEN);
+      if (offset_) button_(root_, start + step + 1, 31, step - 2, 35, "Newer", PREV);
+      if (count_ == 4) button_(root_, w - step + 1, 31, step - 2, 35, "Older", NEXT);
+    }
     else if (page_ <= CONTACTS)
       tool(1, page_ == CHATS ? chat_types[filter_] : groups[filter_], FILTER, GREEN);
     else if (page_ == RESULTS)
@@ -355,9 +365,11 @@ void Controller::draw_() {
       tool(1, "Graph", NAV + GRAPH, GREEN);
     else if (page_ == GRAPH)
       tool(1, "Values", NAV + LOG_STATS);
-    const bool indexed = page_ == CHANNELS || page_ == ARCHIVE_LIST || page_ == RESULTS;
-    tool(2, indexed ? "Prev" : LV_SYMBOL_LEFT, offset_ ? PREV : 0);
-    tool(3, indexed ? "Next" : LV_SYMBOL_RIGHT, count_ == 4 ? NEXT : 0);
+    if (page_ != THREAD) {
+      const bool history = page_ == LOG_STATS || page_ == LOG_TESTS || page_ == GRAPH;
+      if (offset_) tool(2, history ? "Newer" : "Prev", PREV);
+      if (count_ == 4) tool(3, history ? "Older" : "Next", NEXT);
+    }
     lv_obj_set_y(list_, 70);
     lv_obj_set_height(list_, h - 110);
     if (page_ == CHANNELS) {
@@ -404,6 +416,15 @@ void Controller::draw_() {
       for (int j = 0; j < count_; j++) {
         int i = page_ == THREAD ? count_ - j - 1 : j;
         auto &r = rows_[i];
+        if (page_ == THREAD && (r.flags & OUTGOING)) {
+          bool updated = false;
+          for (int newer = 0; newer < i; ++newer) {
+            const auto &next = rows_[newer];
+            if ((next.flags & OUTGOING) && next.ts == r.ts && !strcmp(next.text, r.text) &&
+                strcmp(next.meta, r.meta)) updated = true;
+          }
+          if (updated) continue;
+        }
         ++shown;
         if (page_ == THREAD) {
           message_bubble_(r, ITEM + i);
@@ -452,6 +473,7 @@ void Controller::draw_() {
   };
   switch (page_) {
     case MORE_MENU:
+      row_("Quick guide", NAV + TIPS, GREEN);
       toggle(DARK_MODE);
       toggle(INVERT_PANEL);
       row_("Network activity", NAV + ACTIVITY, GREEN);
@@ -670,7 +692,6 @@ void Controller::draw_() {
     case OPTIONS:
       row_("Search this conversation", NAV + SEARCH_EDIT, GREEN);
       if (fresh_()) row_("Import recent HA chat", IMPORT_HISTORY);
-      if (link_->tcp_connected() && !fresh_()) row_("Local mode / pause HA", MODE);
       row_(chat_.flags & MUTED ? "Unmute" : "Mute", MUTE);
       row_(chat_.flags & FAVORITE ? "Remove favorite" : "Favorite", STARRED);
       row_(chat_.flags & PINNED ? "Unpin" : "Pin", PIN);
@@ -748,10 +769,7 @@ void Controller::compose_() {
       kb, [](lv_event_t *e) { static_cast<Controller *>(lv_event_get_user_data(e))->action_ = SUBMIT; },
       LV_EVENT_READY, this);
   update_count_();
-  if (page_ == COMPOSE && !send_error_.empty()) {
-    lv_label_set_text(counter_, send_error_.c_str());
-    send_error_.clear();
-  }
+
 }
 
 void Controller::update_count_() {
@@ -769,15 +787,11 @@ void Controller::send_(const Str &body) {
     return;
   }
   draft_ = body;
-  if (link_->tcp_connected() && !fresh_()) {
-    go_(SEND_PROMPT);
-    return;
-  }
   if (request_("send", chat_.key, body)) {
     draft_.clear();
     go_(THREAD);
   } else if (counter_)
-    lv_label_set_text(counter_, link_->ble_ready() ? "Busy / clock" : "BLE offline");
+    lv_label_set_text(counter_, link_->ble_ready() ? "Try later" : "BLE offline");
 }
 
 void Controller::handle_(int a) {
@@ -880,12 +894,6 @@ void Controller::handle_(int a) {
       break;
     case BACK:
       switch (page_) {
-        case SENDING:
-          resume_tcp_ = true;
-          [[fallthrough]];
-        case SEND_PROMPT:
-          go_(COMPOSE);
-          break;
         case SEARCH_EDIT:
         case RESULTS:
           if (back_ == RESULTS) back_ = CHATS;
@@ -1081,13 +1089,6 @@ void Controller::handle_(int a) {
       go_(CONFIRM);
       break;
     case OK:
-      if (page_ == SEND_PROMPT) {
-        resume_tcp_ = false;
-        link_->set_local_only(true);
-        send_start_ = millis();
-        go_(SENDING);
-        break;
-      }
       if (confirm_ == MODE) {
         notice_(link_->set_local_only(true) ? "HA paused / starting local" : "Radio busy");
         go_(MESH);
