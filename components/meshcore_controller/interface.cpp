@@ -465,11 +465,11 @@ void Controller::close_controls_() {
 void Controller::panel_gesture_(uint32_t now) {
   const bool pull = tap_.take_pull();
   if (!bar_ || preview_ || asleep_ || saving_profile_) return;
-  if (!controls_ && (tap_.pull_distance() >= 10 || pull)) {
+  if (!controls_ && (tap_.pull_distance() >= TapGuard::PULL_PX || pull)) {
     open_controls_();
     drag_base_ = -height_();
     dragging_panel_ = tap_.active();
-  } else if (controls_ && !dragging_panel_ && tap_.active() && tap_.vertical() < -12) {
+  } else if (controls_ && !dragging_panel_ && tap_.active() && tap_.vertical() <= -TapGuard::DRAG_PX) {
     drag_base_ = panel_y_;
     dragging_panel_ = true;
   }
@@ -478,7 +478,7 @@ void Controller::panel_gesture_(uint32_t now) {
   lv_obj_set_y(controls_, panel_y_);
   if (tap_.active()) return;
   dragging_panel_ = false;
-  closing_panel_ = drag_base_ == -height_() ? !pull && panel_y_ < -height_() / 2 : panel_y_ <= -48;
+  closing_panel_ = drag_base_ == -height_() ? !pull : panel_y_ <= -36;
   panel_from_ = panel_y_;
   opened_at_ = now;
 }

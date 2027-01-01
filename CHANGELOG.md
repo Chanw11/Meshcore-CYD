@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.22
+
+- A short downward pull opens quick controls. Drag back to the top before releasing to cancel.
+- Small finger movements stay on the original button. Faster stylus taps register and post-scroll lockout is shorter. A swipe from the left edge flashes a back arrow for 100 ms.
+- Standalone devices without an HA IP skip the 15-second reconnect wait. The CYD reads the directory and queued messages faster when storage has room. HA retains inbox priority when configured.
+- Chat list updates are batched at 200 ms during bursts. Physical timing still needs verification.
+
+Change `meshcore_cyd_release` to `v0.1.0-alpha.22` in Device Builder and install wirelessly. Keep the other settings.
+
 ## 0.1.0-alpha.21
 
 - Find nearby companion candidates without erasing your pairing. Disconnect your phone, pull down, choose **Companion / Find companion** and confirm the 12-second scan. This briefly releases an idle radio and interrupts the MeshCore TCP bridge. Verify the MAC, then tap Back to test reconnection without saving.

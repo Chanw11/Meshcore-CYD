@@ -76,11 +76,14 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
     return ready_ && !pause_pending_ && (tcp_connected() || local_ready()) &&
            radio_.start_leave(slot, name, millis());
   }
+  bool waiting_for_ha(uint32_t now) const {
+    return valid_host(host_) && !local_only_ && now - idle_since_ < 15000;
+  }
   std::string progress() const {
     if (pause_pending_) return "Pausing HA";
     if (handshake_) return "Connecting BLE";
     if (!ready_) return {};
-    if (!tcp_connected() && !local_only_ && millis() - idle_since_ < 15000 && !radio_.ready())
+    if (!tcp_connected() && waiting_for_ha(millis()) && !radio_.ready())
       return "Waiting for HA";
     if (tcp_connected() && !radio_.channels_active() && !radio_.queued() && !radio_.sending()) return {};
     return radio_.progress();

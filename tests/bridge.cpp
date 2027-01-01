@@ -424,6 +424,18 @@ static void test_pairing() {
 }
 
 int main() {
+  Companion startup;
+  bool space = true;
+  startup.can_receive = [&]() { return space; };
+  assert(startup.next(150).data[0] == 22);
+  assert(!startup.next(300).len);  // Never overlap reads.
+  uint8_t capacity[]{13, 1, 20, 8};
+  startup.receive(capacity, sizeof(capacity), 310);
+  assert(!startup.next(349).len);
+  space = false;
+  assert(!startup.next(350).len);
+  space = true;
+  assert(startup.next(351).data[0] == 1);
   test_discovery();
   test_battery();
   test_pairing();

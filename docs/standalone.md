@@ -7,14 +7,14 @@ A tilde before the battery percentage indicates a voltage estimate for one Li-io
 In Device Builder, edit only the release line under substitutions and keep your keys, panel and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.21
+  meshcore_cyd_release: v0.1.0-alpha.22
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Existing valid touch calibration carries over. No HA files or updater are required.
 
 ## Quick controls
 
-Drag down from the status bar to reveal quick controls. Drag up to dismiss. Tap **Back** to return or the gear for Settings. A short tap on the clock still opens network details.
+Pull down about 16 pixels from the status bar and release to open quick controls. Return to the starting edge before release to cancel. Drag up to dismiss. Tap **Back** to return or the gear for Settings. A short tap on the clock still opens network details.
 
 | Tile | Effect |
 | --- | --- |
@@ -70,7 +70,7 @@ Unconfigured devices open pairing after calibration. Find the guide in Settings 
 ## Verify Public and #test
 
 1. Use a radio running Bluetooth Companion firmware. Disconnect the phone and check the BLE link by tapping the status bar. The radio can have only one active BLE client.
-2. With no HA TCP connection, wait for the 15-second grace period and directory sync. **Local** means the CYD can read the queue. With **HA**, the terminal watches messages retrieved by the HA integration. If that client is idle, choose **Settings / Mesh settings → Local mode / pause HA** and confirm. **Settings / Mesh settings → Resume HA connection** allows it back. The pause also ends on reboot.
+2. Without an HA IP, directory sync starts as soon as BLE is ready. With an HA IP set, the CYD gives HA 15 seconds to reconnect before reading the inbox locally. **Local** means the CYD can read the queue. With **HA**, the terminal watches messages retrieved by the HA integration. If that client is idle, choose **Settings / Mesh settings → Local mode / pause HA** and confirm. **Settings / Mesh settings → Resume HA connection** allows it back. The pause also ends on reboot.
 3. Open **Channels**. Check the companion is already joined to the desired channels using the correct keys. The terminal reads up to 32 slot names. The fallback label for slot zero is Public. Other unknown slots show a number. Only a confirmed hashtag join writes an empty slot.
 4. Set **Chats** to **All** and have a different radio send a new message on each channel. Channel authors need no contact entry. A conversation appears after a message arrives. Use **Channels → select channel → Write** to start one. The radio must decode the traffic. Other people's private messages, undecryptable packets and traffic already drained by another client are unavailable.
 5. Send to another radio with HA connected, then check the HA TCP connection and verify the receiving radio got only one copy. A valid time must be available from HA or the companion.

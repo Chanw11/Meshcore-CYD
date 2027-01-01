@@ -255,7 +255,12 @@ class Companion {
   // let the storage worker catch up. Never issue SYNC before it accepts records.
   RadioFrame next(uint32_t now) {
     RadioFrame f;
-    if (pending_ || now - last_reply_ < 100) return f;
+    // Shorten the reply gap for startup reads and inbox catch-up only.
+    // Keep normal pacing for writes, user scans and congested storage.
+    const bool read = phase_ == QUERY || phase_ == START || phase_ == CLOCK ||
+                      phase_ == SLOTS || (phase_ == LIVE && more_);
+    const bool fast = read && !channels_active() && !staged_.len && can_receive && can_receive();
+    if (pending_ || now - last_reply_ < (fast ? 40u : 100u)) return f;
     if (channels_active()) return next_channel_(now);
     if (staged_.len) {
       f = staged_;

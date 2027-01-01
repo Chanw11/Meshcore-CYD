@@ -14,8 +14,8 @@ void Controller::bind_touch(lv_indev_t *input, int rotation) {
     if (self->tap_.active()) self->touch_down_ = self->tap_.pressed(millis());
     data->state = self->touch_down_ ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     if (self->touch_down_) {
-      data->point.x = self->touch_x_;
-      data->point.y = self->touch_y_;
+      data->point.x = self->tap_.pointer_x(self->touch_x_);
+      data->point.y = self->tap_.pointer_y(self->touch_y_);
     }
   });
   calibration_.rotation = rotation;

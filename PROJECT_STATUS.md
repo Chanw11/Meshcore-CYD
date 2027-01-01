@@ -1,5 +1,7 @@
 # Development handoff · 0.1.0-dev
 
+Alpha.22 tunes tap handling, pull-down and edge gestures and standalone receive pacing. Verify timing and false taps with both finger and stylus on hardware.
+
 Alpha.21 adds timed discovery, four profiles, separate archives, battery monitoring and gesture navigation. Run the alpha.21 hardware checks in docs/testing.md before treating this as stable.
 
 Alpha.20 introduces optional pairing secrets, encrypted profile mirrors, first-use setup and unified navigation. Hardware acceptance is pending. Start with docs/testing.md. Earlier build measurements below are historical.

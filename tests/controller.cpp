@@ -20,12 +20,24 @@ static void test_menu_gestures() {
   assert(guard.pull_distance() == 82);
   release(210);
   assert(guard.take_pull() && !guard.take_pull() && !click());
+  guard.sample(120, 6, 380);
+  guard.sample(123, 23, 402);
+  guard.sample(125, 19, 423);
+  release(430);
+  assert(guard.take_pull() && !click());
+  guard = {};
+  guard.sample(120, 6, 100);
+  guard.sample(120, 28, 160);
+  guard.sample(120, 7, 220);
+  release(250);
+  assert(!guard.take_pull() && !click());
+  guard = {};
   TapGuard right;
   right.sample(20, 80, 0);
   right.sample(103, 83, 85);
   right.lift(100);
   assert(!right.pressed(170) && right.take_back() && !right.take_back());
-  assert(!right.take(0, 0, 239, 319));
+  assert(right.from_edge() && !right.take(0, 0, 239, 319));
   right.sample(20, 80, 500);
   right.sample(90, 115, 600);
   right.lift(630);
@@ -50,6 +62,9 @@ static void test_menu_gestures() {
   assert(click() && !click());
   guard.sample(45, 32, 200);
   release(220);
+  assert(click());  // Quick stylus tap.
+  guard.sample(45, 32, 285);
+  release(293);
   assert(!click());
 
   // Drag out and back. A lift bounce on a new row must also be suppressed.
@@ -61,6 +76,11 @@ static void test_menu_gestures() {
   guard.sample(45, 32, 510);
   release(570);
   assert(!click());
+
+  // A deliberate tap just after scroll settling must register.
+  guard.sample(45, 32, 700);
+  release(755);
+  assert(click());
 
   // Pressure drops for 40 ms during a swipe. Treat it as one gesture.
   guard.sample(45, 32, 850);
@@ -81,8 +101,15 @@ static void test_menu_gestures() {
   assert(!click());
   guard.sample(45, 32, 2000);
   guard.sample(55, 32, 2060);
+  assert(guard.pointer_x(55) == 45 && guard.pointer_y(34) == 32);
   release(2100);
+  assert(click());  // Finger wobble inside the original button.
+  guard.sample(45, 32, 2200);
+  guard.sample(45, 46, 2220);
+  assert(guard.pointer_y(46) == 46);
+  release(2240);
   assert(!click());
+  guard = {};
 
   int x, y;
   guard.sample(160, 34, 2310);

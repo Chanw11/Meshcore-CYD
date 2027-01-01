@@ -341,7 +341,7 @@ void MeshCoreBLEBridge::loop() {
       radio_.reset();
       listener_.close();
       frame_.reset();
-    } else if (radio_.observer && (local_only_ || now - idle_since_ >= 15000)) {
+    } else if (radio_.observer && !waiting_for_ha(now)) {
       auto f = radio_.next(now);
       if (f.len) write_command_(f.data, f.len);
     }

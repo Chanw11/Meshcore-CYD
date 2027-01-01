@@ -1,5 +1,9 @@
 # Validation
 
+## Alpha.22 touch and startup checks
+
+Test short and long pulls from the clock with a finger and stylus. Confirm a short pull opens fully, reversing cancels, a tap opens network details, and a right swipe from the left edge shows a brief arrow. Test a quick tap after scrolling, dragging across rows and a noisy lift. Compare BLE-ready to first inbox message with and without a configured HA IP. Check that HA retains its reconnect window and that slow SD writes apply backpressure.
+
 ## Alpha.21 on-device checks
 
 1. Upgrade a paired alpha.20 CYD. Confirm its channels, contacts, history and allowed HA IP remain. With the phone disconnected, scan, match the known MAC and tap Back without saving. Verify both BLE and TCP reconnect. Test cancellation, no results, a busy radio and a wrong PIN.

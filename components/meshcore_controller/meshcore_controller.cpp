@@ -323,6 +323,10 @@ void Controller::notice_(const Str &s) {
 void Controller::loop() {
   if (!sd_) return;
   uint32_t now = millis();
+  if (back_hint_ && now - hint_at_ >= 100) {
+    lv_obj_delete(back_hint_);
+    back_hint_ = nullptr;
+  }
   if (now - tick_ < (controls_ || touch_down_ || action_ ? 16u : 32u)) return;
   tick_ = now;
   if (!root_) {
@@ -332,6 +336,21 @@ void Controller::loop() {
   panel_gesture_(now);
   update_power_(now);
   if (tap_.take_back() && !preview_ && !asleep_ && !saving_profile_ && !action_) {
+    if (tap_.from_edge() && bar_) {
+      if (!back_hint_) {
+        back_hint_ = lv_label_create(lv_layer_top());
+        lv_label_set_text(back_hint_, LV_SYMBOL_LEFT);
+        lv_obj_set_style_text_font(back_hint_, &lv_font_montserrat_16, 0);
+        lv_obj_set_style_text_color(back_hint_, lv_color_hex(0), 0);
+        lv_obj_set_style_bg_color(back_hint_, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_bg_opa(back_hint_, LV_OPA_COVER, 0);
+        lv_obj_set_style_pad_all(back_hint_, 9, 0);
+        lv_obj_set_style_radius(back_hint_, 12, 0);
+        lv_obj_set_clickable(back_hint_, false);
+        lv_obj_align(back_hint_, LV_ALIGN_LEFT_MID, 2, 0);
+      }
+      hint_at_ = now;
+    }
     if (controls_) close_controls_();
     else if (bar_) back_page_();
   }
@@ -405,6 +424,14 @@ void Controller::loop() {
     last_input_ = now;
     handle_(a);
     if (bar_) header_();
+  }
+  // Coalesce incoming bursts without waiting for the one-second diagnostics tick.
+  if (pending_ && (page_ == CHATS || page_ == THREAD || page_ == CHANNELS) &&
+      now - list_at_ >= 200 && !controls_ && !touch_down_ && !loading_ &&
+      !link_->scanning() && revealed_ < 0 &&
+      !(page_ == THREAD && list_ && lv_obj_get_scroll_bottom(list_) > 10)) {
+    list_at_ = now;
+    refresh_();
   }
   if (now - slow_ >= 1000) {
     slow_ = now;

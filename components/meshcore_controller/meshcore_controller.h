@@ -101,6 +101,8 @@ class Controller final : public Component, public api::CustomAPIDevice {
   void panel_gesture_(uint32_t now);
   void update_power_(uint32_t now);
   void back_page_();
+  lv_obj_t *back_hint_{};
+  uint32_t hint_at_{}, list_at_{};
   Navigation history_;
   bool going_back_{};
   int restore_scroll_{-1}, row_height_{};
