@@ -7,7 +7,7 @@
 
 The CYD receives and sends chats through a MeshCore BLE companion. With the Home Assistant TCP bridge connected it mirrors live traffic. Without a TCP client it reads the companion directly. Your existing ESPHome YAML works in both modes.
 
-**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.16` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
+**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.17` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
 
 | Terminal | Hardware | Home Assistant |
 | --- | --- | --- |
@@ -16,8 +16,13 @@ The CYD receives and sends chats through a MeshCore BLE companion. With the Home
 ## On the touchscreen
 
 - **Chats** shows recent activity and unread markers. Open a thread and tap **Write** or **Quick reply**. **Chat options** contains history search, mute and export.
-- **Channels** lists cached companion channels and unread activity. **Find** searches by name and keeps the latest three searches in memory. Tap a result to write directly.
-- **More** opens activity, contacts, radio, signal history and settings.
+- **Channels** shows saved names, latest messages and unread activity. Tap **Search** to filter names or **Refresh channels** to read the radio over BLE.
+- **Contacts** opens the directory for direct messages.
+- **More** opens activity, radio, signal history and settings.
+
+To join **#1**, tap **Channels → + Join**, type **1** after the prefilled **#**, then tap **Next → Join channel**. The CYD checks for a free slot and verifies the result. Anyone who knows the hashtag can read it. HA stays connected.
+
+Incoming messages wake the screen by default and show a 12-second preview. Saved preferences persist. Check **More → Settings → Display & quiet hours → Wake channel** after an upgrade.
 
 Tap **More → Dark mode** for black backgrounds and white text. If black looks white with Dark mode on, toggle **More → Invert colors** once to correct the panel. Both choices persist. Tap the clock for the running firmware version.
 

@@ -224,7 +224,120 @@ static void test_shared_sends() {
   assert(events.back().status == "unknown" && !next(78002).len);
 }
 
+static void test_channel_jobs() {
+  Companion radio;
+  std::vector<RadioEvent> events;
+  radio.observer = [&](const RadioEvent &e) { events.push_back(e); };
+  radio.derive_channel = [](const std::string &tag, uint8_t *out) {
+    assert(tag == "#1");
+    memset(out, 42, 16);
+    return true;
+  };
+  uint32_t now = 100;
+  auto next = [&]() { return radio.next_shared(now += 100, false, false, false); };
+  auto read = [&](int slot) {
+    auto f = next();
+    assert(f.len == 2 && f.data[0] == 31 && f.data[1] == slot);
+    assert(!next().len && radio.channel_pending());
+    uint8_t push[]{0x83}, other[]{0};
+    assert(!radio.owns_reply(push, 1) && !radio.owns_reply(other, 1));
+    radio.receive(push, 1, now);
+  };
+  auto reply = [&](int slot, const char *name, int key) {
+    uint8_t p[50]{18};
+    p[1] = slot;
+    strcpy(reinterpret_cast<char *>(p + 2), name);
+    memset(p + 34, key, 16);
+    assert(radio.owns_reply(p, sizeof(p)));
+    radio.receive(p, sizeof(p), now);
+  };
+  auto scan = [&]() {
+    assert(radio.start_channels("#1", now));
+    assert(!radio.start_channels("#1", now));
+    assert(!radio.next_shared(now, true, false, false).len);
+    assert(!radio.next_shared(now, false, true, false).len);
+    assert(!radio.next_shared(now, false, false, true).len);
+    read(0);
+    reply(0, "Public", 1);
+    read(1);
+    reply(1, "", 0);
+    read(2);
+  };
+  uint8_t info[]{13, 12, 10, 3};
+  radio.receive(info, sizeof(info), now);
+  assert(!radio.start_channels("#", now) && !radio.start_channels("1", now));
+  assert(!Companion::hashtag("#a b") && !Companion::hashtag("#" + std::string(31, 'x')));
+  scan();
+  reply(2, "#test", 2);
+  assert(radio.visible_channels() == 5);
+  read(1);
+  reply(1, "", 0);
+  auto write = next();
+  assert(write.len == 50 && write.data[0] == 32 && write.data[1] == 1);
+  assert(!memcmp(write.data + 2, "#1", 3));
+  for (int i = 4; i < 34; ++i) assert(!write.data[i]);
+  for (int i = 34; i < 50; ++i) assert(write.data[i] == 42);
+  uint8_t ok[]{0};
+  assert(radio.owns_reply(ok, 1));
+  radio.receive(ok, 1, now);
+  read(1);
+  reply(1, "#1", 42);
+  assert(events.back().kind == "joined" && events.back().target == "c1" && radio.visible_channels() == 7);
+  assert(!radio.channels_active() && !next().len && !radio.owns_reply(ok, 1));
+  scan();
+  reply(2, "#1", 42);
+  assert(events.back().body == "Already joined" && !next().len);
+  scan();
+  reply(2, "#test", 2);
+  read(1);
+  reply(1, "#other", 3);
+  assert(!next().len && events.back().body == "Slot changed - retry");
+  scan();
+  reply(2, "#1", 3);
+  assert(!next().len && events.back().body == "Name or key in use");
+  scan();
+  reply(2, "#test", 2);
+  read(1);
+  reply(1, "", 0);
+  assert(next().data[0] == 32);
+  radio.receive(ok, 1, now);
+  read(1);
+  reply(1, "#1", 41);
+  assert(!next().len && events.back().body == "Join unverified - refresh");
+  assert(radio.start_channels("#1", now));
+  read(0);
+  reply(0, "", 0);  // Never allocate Public even when blank.
+  read(1);
+  reply(1, "", 7);  // Unnamed but provisioned.
+  read(2);
+  reply(2, "#other", 2);
+  assert(!next().len && events.back().body == "No empty channel slot");
+  assert(radio.start_channels("", now));
+  for (int i = 0; i < 3; ++i) {
+    read(i);
+    reply(i, "", 0);
+  }
+  assert(!next().len && events.back().body == "Channels refreshed");
+  assert(radio.start_channels("#1", now));
+  uint8_t edit[]{32, 1};
+  radio.observe_send(edit, 2);
+  assert(!next().len && !radio.channels_active());
+  assert(radio.start_channels("#1", now));
+  radio.tick(now + 16000);
+  assert(!radio.channels_active());
+  radio.reset();
+  assert(radio.start_channels("", now));
+  auto local = radio.next(now += 150);
+  assert(local.len == 2 && local.data[0] == 31);
+  reply(0, "Public", 1);
+  read(1);
+  uint8_t end[]{1, 2};
+  radio.receive(end, 2, now);
+  assert(!radio.channels_active() && events.back().body == "Channels refreshed");
+}
+
 int main() {
+  test_channel_jobs();
   assert(!expects_reply(39, 4));
   assert(expects_reply(39, 36) && expects_reply(10, 1));
   test_shared_sends();

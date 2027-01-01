@@ -162,7 +162,8 @@ void Storage::test_() {
   }
 }
 
-bool Storage::submit_(Op op, const std::string &key, uint32_t arg, uint8_t filter, const std::string &query) {
+bool Storage::submit_(Op op, const std::string &key, uint32_t arg, uint8_t filter, const std::string &query,
+                      uint32_t channels) {
   Request req{};
   if (key.size() >= sizeof(req.row.key) || key.find('\0') != std::string::npos) return false;
   if (query.size() >= sizeof(req.row.text) || query.find('\0') != std::string::npos) return false;
@@ -170,6 +171,7 @@ bool Storage::submit_(Op op, const std::string &key, uint32_t arg, uint8_t filte
   memcpy(req.row.text, query.c_str(), query.size() + 1);
   req.arg = arg;
   req.row.flags = filter;
+  if (op == Op::LOAD) req.row.id = channels;
   req.op = op;
   if (requests_ && xQueueSend(requests_, &req, 0)) return true;
   ++dropped_;
@@ -451,7 +453,7 @@ bool Storage::serve_writes_(Journal *journal, const char *path) {
   return true;
 }
 
-void Storage::page_(bool contacts, uint32_t offset, uint8_t filter, const char *query, bool archive) {
+void Storage::page_(bool contacts, uint32_t offset, uint8_t filter, const char *query, bool archive, uint32_t channels) {
   // Keep only four ranked references. Later pages trade extra directory
   // scans for a constant footprint even on cards with thousands of contacts.
   struct Rank {
@@ -471,7 +473,9 @@ void Storage::page_(bool contacts, uint32_t offset, uint8_t filter, const char *
     if (!scan(contacts, [&](const char *path, uint32_t hash, Frame &frame) {
           if (!serve_writes_()) return;
           if (frame.unread) frame.row.flags |= UNREAD;
-          if (!matches(frame.row, filter) || !search_match(frame.row, query)) return;
+          if (!matches(frame.row, filter)) return;
+          if (contacts && filter == 6 ? !channel_match(frame.row, channels, query) : !search_match(frame.row, query))
+            return;
           if (!archive && !frame.unread && expired(frame.row, now, days_)) return;
           for (int i = 0; i < 4; ++i)
             if (!archive && volatile_[i] && !strcmp(cache_[i].key, frame.row.key) &&
@@ -516,9 +520,12 @@ void Storage::page_(bool contacts, uint32_t offset, uint8_t filter, const char *
         Frame last{};
         filename(path, cursor.hash, false);
         item.row.ts = 0;
+        item.row.text[0] = 0;
         item.row.meta[0] = 0;
         if (Journal::tail(path, last, item.row.key) == Result::OK) {
           item.row.ts = last.row.ts;
+          snprintf(item.row.text, sizeof(item.row.text), "%.34s: %.148s",
+                   last.row.flags & OUTGOING ? "You" : last.row.sender, last.row.text);
           if (last.unread) item.row.flags |= UNREAD;
           snprintf(item.row.meta, sizeof(item.row.meta), "%u new", unsigned(last.unread));
         }
@@ -643,7 +650,9 @@ void Storage::cached_(Request &req) {
     if (req.op == Op::LOAD) {
       if (!contacts && (r.flags & CONTACT)) continue;
       if (searching && !matches(r, req.row.flags)) continue;
-      if (!search_match(r, req.row.text) || delivery.superseded(r)) continue;
+      if (contacts && req.row.flags == 6 ? !channel_match(r, req.row.id, req.row.text)
+                                         : !search_match(r, req.row.text)) continue;
+      if (delivery.superseded(r)) continue;
       if (offset) --offset;
       else emit_(r, false);
     } else if (req.op == Op::FLAGS) {
@@ -685,7 +694,7 @@ void Storage::service_(Request &req) {
               }, &slots_))
             error_("Search skipped damaged journals");
         } else if (!*key || !strcmp(key, "contacts") || !strcmp(key, "archive")) {
-          page_(!strcmp(key, "contacts"), req.arg, req.row.flags, req.row.text, !strcmp(key, "archive"));
+          page_(!strcmp(key, "contacts"), req.arg, req.row.flags, req.row.text, !strcmp(key, "archive"), req.row.id);
         } else if (!strcmp(key, "graph")) {
           // The request is no longer needed. Reuse its payload for graph data.
           req.row = {};

@@ -65,6 +65,12 @@ static void test_menu_gestures() {
 }
 
 int main() {
+  assert(preview_allowed(false, false, false));
+  assert(!preview_allowed(true, false, false) && !preview_allowed(false, true, false));
+  assert(!preview_allowed(false, false, true));
+  assert(wake_message(false, true, false, false));
+  assert(wake_message(false, false, true, true));
+  assert(!wake_message(true, true, true, true) && !wake_message(false, false, false, true));
   assert(display_text("Hi \U0001f44d\U0001f3fd") == "Hi \ue005");
   assert(display_text("caf\u00e9\u2026 \u2764\ufe0f") == "cafe... \ue004");
   assert(display_text("\uf00c Sent \U0001f984") == "\uf00c Sent [emoji]");

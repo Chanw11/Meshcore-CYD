@@ -222,6 +222,14 @@ inline bool contains_text(const char *text, const char *query) {
   return false;
 }
 
+// Apply the live slot mask before pagination, leaving past conversations intact.
+inline bool channel_match(const Record &row, uint32_t channels, const char *query) {
+  if (row.key[0] != 'c' || !row.key[1]) return false;
+  char *end;
+  unsigned long slot = strtoul(row.key + 1, &end, 10);
+  return !*end && slot < 32 && (channels & (1u << slot)) && contains_text(row.name, query);
+}
+
 inline bool search_match(const Record &row, const char *query) {
   return contains_text(row.text, query) || contains_text(row.sender, query) || contains_text(row.name, query);
 }

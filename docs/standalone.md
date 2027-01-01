@@ -5,7 +5,7 @@
 In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.16
+  meshcore_cyd_release: v0.1.0-alpha.17
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Calibrate once on the new build. No HA files or updater are required.
@@ -30,7 +30,13 @@ The queue holds three waiting messages in RAM. A direct message can have one pen
 - **Repeated** adds a second green check when the CYD hears a matching channel packet with a nonempty flood path. It watches the last three accepted local channel sends for 60 seconds. The radio must supply channel information and a complete raw receive event. A missed copy, long packet or unavailable channel information can leave only Sent visible. A repeat gives no proof that a particular person read the message.
 - **ACK received** identifies a matching direct-message acknowledgment. **Sent / No ACK** means the companion accepted the direct message but the acknowledgment window expired. **Submitted** and **Unconfirmed** have no green check.
 
-Open Channels, tap Find, enter the channel name, and choose a result. The list searches saved companion channels. Configure new channel keys on the companion. The three most recent search terms appear as shortcuts until restart.
+## Channels and wake previews
+
+- **Search** filters saved names, including partial names. Tap **All** to clear it. **Refresh channels** reads slot names directly over BLE with or without HA. The scan can take several seconds. It has its own button and requires no adapter.
+- **+ Join** starts with # already entered. Type **1** for **#1**, tap **Next**, check the name, and choose **Join channel**. A search with no match offers to use the search term. The exact case matters. Use 1–30 printable ASCII characters after #, without spaces or additional # characters.
+- A matching channel opens without a write. Otherwise the CYD checks up to 32 slots, skips slot zero and occupied slots, rereads the free slot, writes once and verifies the result. If verification fails, refresh before trying again. The CYD never automatically retries a write. Anyone with the hashtag can derive the same channel key. Use the companion app for private keys.
+- The radio stores the new channel. HA may retain a cached list until its next refresh. Existing SD history is indexed by slot, so a previously used slot may contain older messages.
+- **Wake channel** defaults to on. A saved off setting survives OTA. Change it in **More → Settings → Display & quiet hours**. Eligible incoming messages wake an unlocked screen with a 12-second sender and text preview. **Open** enters the thread and **Dismiss** returns to the prior screen. While editing, only Dismiss appears to protect the draft. Mute and quiet hours suppress waking. Locking the terminal hides preview content.
 
 After initial calibration the Quick guide appears once per firmware image. Reopen it from More. In a conversation, Older and Newer move one page at a time. Latest jumps to the newest page. Chat options opens search, mute, pin and export controls. The side arrows scroll within the current page.
 
@@ -38,7 +44,7 @@ After initial calibration the Quick guide appears once per firmware image. Reope
 
 1. Use a radio running Bluetooth Companion firmware. Disconnect the phone and check the BLE link by tapping the status bar. The radio can have only one active BLE client.
 2. With no HA TCP connection, wait for the 15-second grace period and directory sync. **Local** means the CYD can read the queue. With **HA**, the terminal watches messages retrieved by the HA integration. If that client is idle, choose **More → Mesh & radio → Local mode / pause HA** and confirm. **More → Mesh & radio → Resume HA connection** allows it back. The pause also ends on reboot.
-3. Open **Channels**. Check the companion is already joined to the desired channels using the correct keys. The terminal reads up to 32 slot names. The fallback label for slot zero is Public. Other unknown slots show a number. It never creates or overwrites channel keys.
+3. Open **Channels**. Check the companion is already joined to the desired channels using the correct keys. The terminal reads up to 32 slot names. The fallback label for slot zero is Public. Other unknown slots show a number. Only a confirmed hashtag join writes an empty slot.
 4. Set **Chats** to **All** and have a different radio send a new message on each channel. Channel authors need no contact entry. A conversation appears after a message arrives. Use **Channels → select channel → Write** to start one. The radio must decode the traffic. Other people's private messages, undecryptable packets and traffic already drained by another client are unavailable.
 5. Send to another radio with HA connected, then check the HA TCP connection and verify the receiving radio got only one copy. A valid time must be available from HA or the companion.
 
@@ -47,13 +53,13 @@ After initial calibration the Quick guide appears once per firmware image. Reope
 - HA continues to drain the inbox when connected. Local sends use the BLE queue independently of HA Chat, so the browser may not show a copy of a CYD-originated text.
 - Standalone mode consumes the companion queue, including previously pending frames. Leaving the CYD connected can change which messages another client sees. Only the latest eight consumed frames stay in RAM for a returning TCP client. They are served on the client's next queue reads. Older, overwritten or rebooted frames cannot replay. The SD archive is independent of this buffer. A phone connecting directly cannot access that buffer.
 - **Chat options → Import recent HA chat** requires the updated optional adapter and MeshCore Chat. It copies up to eight recent visible messages for that conversation. Independently recorded timestamps, names, statuses or reconnects can produce duplicates. There is no complete database or read-state synchronization.
-- The local four-record cache is temporary without a writable SD card. Large directory bursts may skip contact updates while the worker is busy. Run **Channels → Sync** in Local mode to refresh after the burst. Check **More → Settings → SD archive** for write errors.
+- The local four-record cache is temporary without a writable SD card. Large directory bursts may skip contact updates while the worker is busy. Use **Channels → Refresh channels** after the burst. Check **More → Settings → SD archive** for write errors.
 
 ## Find things on the screen
 
 | Goal | Where to tap |
 | --- | --- |
-| Find a message | Chats → Find, or conversation → Chat options → Search this conversation. Results match name, sender or text with ASCII case folding. Global results are grouped by journal with newest first inside each. |
+| Find a message | Chats → Search, or conversation → Chat options → Search this conversation. Results match name, sender or text with ASCII case folding. Global results are grouped by journal with newest first inside each. |
 | Narrow the conversation list | Cycle All, Favorites, Direct, Channels, Unread, Pinned and Muted |
 | Browse storage | More → Settings → SD archive → Browse chats by size. Select a chat to export or clear. Clearing permanently removes its local journal after confirmation. |
 | See repeaters and routes | More → Mesh & radio → Refresh repeater list in Local mode, or More → Mesh & radio → Repeaters. New advertisements can populate the directory. Open a profile → View cached route. Hop hashes can be ambiguous. This uses known contacts and passive discovery, without broadcasting a network-wide probe. |

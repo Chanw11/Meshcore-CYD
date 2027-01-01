@@ -136,7 +136,14 @@ class Controller final : public Component, public api::CustomAPIDevice {
   Activity activity_;
   bool drawn_dark_{true};
   bool channel_search_{};
-  Str channel_query_, recent_search_[3];
+  Str channel_query_, join_name_;
+  bool joining_{};
+  lv_obj_t *preview_{};
+  uint32_t preview_at_{};
+  Record incoming_{};
+  void show_preview_(const Record &r);
+  void close_preview_();
+  void conversation_row_(const Record &r, int action);
   int width_() const { return screen_width(calibration_.rotation); }
   int height_() const { return screen_height(calibration_.rotation); }
   Str query_, rename_, prior_name_;

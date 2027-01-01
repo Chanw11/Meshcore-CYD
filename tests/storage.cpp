@@ -37,6 +37,9 @@ void test_delivery() {
 }
 
 void test_search_and_graph() {
+  Record tag{"c1", "channel", "Slot 1", "", "#Test", 0, 1, CONTACT};
+  assert(channel_match(tag, 2u, "#test") && !channel_match(tag, 2u, "Slot"));
+  assert(!channel_match(tag, 1u, "#test") && !channel_match(tag, 2u, "#1"));
   Record row{"c:1", "Ada", "Testing 123", "3 hops", "#test", 100, 42, PINNED | MUTED | UNREAD};
   assert(search_match(row, "tiNg 123") && search_match(row, "adA") && search_match(row, "#TEST"));
   assert(search_match(row, "") && !search_match(row, "3 hops") && !search_match(row, "1234"));

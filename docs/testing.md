@@ -1,5 +1,9 @@
 # Validation
 
+With HA connected, check that Refresh channels leaves the same TCP client online. On a test radio with a spare slot, confirm a hashtag join, verify the name after power cycling, exchange text with an independently configured radio and check HA still receives unrelated traffic. Rejoin and verify no duplicate slot. Test rejection on a full radio. Do not change a personal radio for automated tests.
+
+Let the screen sleep and send separate channel and direct messages. Check sender, preview, dismissal, Open, timeout, preserved draft, mute, quiet hours, screen lock and a restored Wake channel preference. Check bottom tab labels and touch targets in both orientations.
+
 Send a unique channel text once with a second receiver listening. Verify one outgoing bubble before and after a repeat, reopening the thread and paging across four messages. Confirm a delayed receipt leaves an older page in place. Send the same text in a different second and verify both real sends remain visible. Repeat with an acknowledged direct message and a timeout.
 
 On hardware, leave HA connected through a self-telemetry poll. Send a short channel message and a direct text. Stay in the thread and verify the queued bubble updates without re-entry. Compare the remote copy with the SD record. Check a smile, heart, thumbs-up with skin tone, smart quotes and an unsupported emoji in the thread and chat preview.

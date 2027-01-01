@@ -30,15 +30,41 @@ class Companion {
   Encode encode_channel{};
   std::function<bool()> can_receive;
 
+  using Derive = bool (*)(const std::string &, uint8_t *);
+  Derive derive_channel{};
+  static bool hashtag(const std::string &name) {
+    if (name.size() < 2 || name.size() > 31 || name.front() != '#') return false;
+    for (size_t i = 1; i < name.size(); ++i) {
+      const unsigned char ch = name[i];
+      if (ch < 33 || ch > 126 || ch == '#') return false;
+    }
+    return true;
+  }
+  uint32_t visible_channels() const { return visible_; }
+  bool channels_active() const { return job_ != IDLE; }
+  bool channel_pending() const { return channels_active() && (pending_ == 31 || pending_ == 32); }
+  bool start_channels(const std::string &name, uint32_t now) {
+    if (busy() || queued() || (!name.empty() && (!hashtag(name) || !derive_channel ||
+        !derive_channel(name, join_key_)))) return false;
+    join_ = name;
+    cursor_ = free_ = 0;
+    job_ = SCAN;
+    job_at_ = now;
+    return true;
+  }
+
   bool queued() const { return queued_count_ != 0; }
   bool sending() const { return pending_ == 2 || pending_ == 3; }
   bool owns_reply(const uint8_t *p, size_t n) const {
     if (!n || n > FRAME_LIMIT) return false;
     if (p[0] == 0x82 && n == 9 && awaiting_) return u32_(p + 1) == ack_id_;
+    if (channel_pending())
+      return p[0] == 1 || (pending_ == 31 && p[0] == 18 && n >= 34 && p[1] == cursor_) ||
+             (pending_ == 32 && p[0] == 0);
     return sending() && (p[0] == 1 || (pending_ == 3 && p[0] == 0) ||
                          (pending_ == 2 && p[0] == 6 && n >= 10));
   }
-  bool busy() const { return pending_ || staged_.len || phase_ == VERIFY; }
+  bool busy() const { return channels_active() || pending_ || staged_.len || phase_ == VERIFY; }
   bool ready() const { return phase_ == LIVE; }
   bool expired(uint32_t now) const { return pending_ && now - issued_ >= 15000; }
   bool replay_waiting() const { return count_ != 0; }
@@ -50,6 +76,9 @@ class Companion {
   }
 
   void reset() {
+    if (channels_active()) finish_channels_("Interrupted - refresh");
+    capacity_ = 0;
+    visible_ = UINT32_MAX;
     while (queued()) discard_front_();
     memset(channel_keys_, 0, sizeof(channel_keys_));
     known_keys_ = 0;
@@ -96,6 +125,7 @@ class Companion {
 
   bool send(const std::string &target, const std::string &body, uint32_t stamp, uint32_t now,
             bool shared = false) {
+    if (channels_active()) return false;
     if (shared && queued_count_ == CAPACITY) return false;
     if (!shared && (!ready() || busy())) return false;
     if (target.empty() || body.empty() || body.find('\0') != std::string::npos)
@@ -155,7 +185,9 @@ class Companion {
   // TCP stays open. Dispatch at a complete HA command boundary only.
   // Never call next() in shared mode: HA owns directory and inbox reads.
   RadioFrame next_shared(uint32_t now, bool ha_pending, bool partial, bool writing) {
-    if (!queued() || busy() || ha_pending || partial || writing) return {};
+    if (ha_pending || partial || writing) return {};
+    if (channels_active()) return next_channel_(now);
+    if (!queued() || busy()) return {};
     auto &item = outbox_[front_];
     auto frame = item.frame;
     sent_ = outgoing_frame_(frame.data, frame.len);
@@ -167,6 +199,8 @@ class Companion {
   }
 
   void tick(uint32_t now) {
+    if (channels_active() && !pending_ && now - job_at_ > 15000)
+      finish_channels_("Channel scan timed out");
     while (queued() && now - outbox_[front_].at >= 15000) discard_front_("Queue timed out");
     if (awaiting_ && now - ack_start_ >= ack_limit_) {
       awaiting_ = false;
@@ -180,6 +214,7 @@ class Companion {
   RadioFrame next(uint32_t now) {
     RadioFrame f;
     if (pending_ || now - last_reply_ < 100) return f;
+    if (channels_active()) return next_channel_(now);
     if (staged_.len) {
       f = staged_;
       staged_.len = 0;
@@ -205,6 +240,8 @@ class Companion {
   }
 
   void observe_send(const uint8_t *p, size_t n) {
+    if (n && p[0] == 32 && channels_active() && !pending_)
+      finish_channels_("HA edited channels - retry");
     if (n > FRAME_LIMIT || n < 8 || p[1] != 0 || (p[0] != 3 && (p[0] != 2 || n < 14))) return;
     RadioEvent e = outgoing_frame_(p, n);
     e.status = "submitted";
@@ -235,9 +272,15 @@ class Companion {
       emit_(e);
     }
     if (code == 3 || code == 0x8a) contact_(p, n);
+    if (code == 13 && n >= 4) {
+      capacity_ = p[3];
+      if (capacity_ && capacity_ < MAX_SLOTS) visible_ &= (1u << capacity_) - 1;
+    }
     if (code == 18 && n >= 34) {
       channel_(p);
       if (p[1] < MAX_SLOTS) {
+        if (p[2]) visible_ |= 1u << p[1];
+        else visible_ &= ~(1u << p[1]);
         known_keys_ &= ~(1u << p[1]);
         if (n == 50 && p[2]) {
           memcpy(channel_keys_[p[1]], p + 34, 16);
@@ -274,6 +317,13 @@ class Companion {
     bool msg = code == 7 || code == 8 || code == 16 || code == 17 || code == 27;
     if (msg && code != 27) incoming_(p, n);
     if (!pending_ || code >= 0x80) return;
+    if (channel_pending()) {
+      if (!owns_reply(p, n)) return;
+      pending_ = 0;
+      last_reply_ = job_at_ = now;
+      channel_reply_(p, n);
+      return;
+    }
     // The bridge holds further TCP commands until this local request finishes.
     if (code != 1) {
       switch (pending_) {
@@ -371,6 +421,84 @@ class Companion {
  private:
   enum Phase { QUERY, START, CLOCK, SLOTS, CONTACTS, LIVE, VERIFY };
   static constexpr uint8_t DEPTH = 8, MAX_SLOTS = 32;
+  enum Job { IDLE, SCAN, RECHECK, WRITE_SLOT, READBACK };
+  Job job_{IDLE};
+  std::string join_;
+  uint8_t join_key_[16]{}, cursor_{}, free_{}, capacity_{};
+  uint32_t job_at_{}, visible_{UINT32_MAX};
+
+  void finish_channels_(const char *message, bool joined = false) {
+    RadioEvent e;
+    e.kind = joined ? "joined" : "status";
+    e.body = message;
+    if (joined) {
+      e.target = "c" + std::to_string(cursor_);
+      e.name = join_;
+    }
+    job_ = IDLE;
+    join_.clear();
+    memset(join_key_, 0, sizeof(join_key_));
+    emit_(e);
+  }
+
+  RadioFrame next_channel_(uint32_t now) {
+    RadioFrame f;
+    if (pending_ || (job_ == SCAN && (now - last_reply_ < 80 || (can_receive && !can_receive())))) return f;
+    f.data[0] = job_ == WRITE_SLOT ? 32 : 31;
+    f.data[1] = cursor_;
+    f.len = 2;
+    if (job_ == WRITE_SLOT) {
+      memcpy(f.data + 2, join_.data(), join_.size());
+      memcpy(f.data + 34, join_key_, 16);
+      f.len = 50;
+    }
+    pending_ = f.data[0];
+    issued_ = now;
+    return f;
+  }
+
+  void scan_done_() {
+    if (join_.empty()) return finish_channels_("Channels refreshed");
+    if (!free_) return finish_channels_("No empty channel slot");
+    cursor_ = free_;
+    job_ = RECHECK;
+  }
+
+  void channel_reply_(const uint8_t *p, size_t n) {
+    if (p[0] == 1) {
+      // Some clients never query device capacity. An out-of-range read
+      // ends that scan, but an error is never evidence of a writable slot.
+      if (job_ == SCAN && !capacity_ && cursor_ && n >= 2 && p[1] == 2) {
+        visible_ &= (1u << cursor_) - 1;
+        return scan_done_();
+      }
+      return finish_channels_("Channel error - refresh");
+    }
+    if (job_ == WRITE_SLOT) {
+      job_ = READBACK;
+      return;
+    }
+    if (n != 50) return finish_channels_("Unsupported slot format");
+    const auto name = text_(p + 2, 32);
+    const bool empty = name.empty() && std::all_of(p + 34, p + 50, [](uint8_t v) { return v == 0; });
+    const bool matches = name == join_ && !memcmp(p + 34, join_key_, 16);
+    if (job_ == READBACK) {
+      if (matches) return finish_channels_("Channel joined", true);
+      return finish_channels_("Join unverified - refresh");
+    }
+    if (job_ == RECHECK) {
+      if (!cursor_ || !empty) return finish_channels_("Slot changed - retry");
+      job_ = WRITE_SLOT;
+      return;
+    }
+    if (!join_.empty()) {
+      if (matches) return finish_channels_("Already joined", true);
+      if (name == join_ || !memcmp(p + 34, join_key_, 16)) return finish_channels_("Name or key in use");
+      if (!free_ && cursor_ && empty) free_ = cursor_;
+    }
+    if (++cursor_ >= (capacity_ ? std::min(capacity_, MAX_SLOTS) : MAX_SLOTS)) scan_done_();
+  }
+
   static constexpr int UNKNOWN = -128;
   int power_{UNKNOWN}, maximum_{UNKNOWN}, requested_power_{UNKNOWN};
   // Only match our own accepted channel sends. The radio's raw RX event

@@ -100,7 +100,7 @@ enum Action {
   MODE, RENAME, UNDO_NAME, SYNC_REPEATERS, IMPORT_HISTORY,
   POWER_UP, POWER_DOWN, APPLY_POWER, RESTORE_POWER,
   ITEM = 100,
-  RECENT = 104,
+  JOIN_CHANNEL = 104, RELOAD_CHANNELS, OPEN_PREVIEW, CLOSE_PREVIEW,
   REPLY = 150,
   TAKE = 170
 };
@@ -150,7 +150,7 @@ void Controller::refresh_() {
   if (page_ == ARCHIVE_LIST) key = "archive";
   if (page_ == GRAPH) key = "graph";
   if (page_ == CHANNELS)
-    loading_ = sd_->load("contacts", offset_, 6, channel_search_ ? channel_query_ : "");
+    loading_ = sd_->load("contacts", offset_, 6, channel_search_ ? channel_query_ : "", link_->visible_channels());
   else
     loading_ = sd_->load(key, offset_, filter_, page_ == RESULTS ? query_ : "");
   if (!loading_) {
@@ -217,6 +217,76 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
           self->action_ = intptr_t(lv_obj_get_user_data(button));
       },
       LV_EVENT_CLICKED, this);
+}
+
+// Name and time have separate columns so long messages never hide activity.
+void Controller::conversation_row_(const Record &r, int action) {
+  const int w = width_() - 50;
+  const bool dark = on(DARK_MODE);
+  const uint32_t ink = dark ? 0xF3F6FA : 0x142336;
+  const uint32_t muted = dark ? 0xACB7C4 : 0x485B71;
+  const uint32_t accent = dark ? 0x5CE7BD : 0x00634B;
+  button_(list_, 3, y_, w, 54, "", action, TILE);
+  auto *row = lv_obj_get_child(list_, -1);
+  lv_obj_set_hidden(lv_obj_get_child(row, 0), true);
+  lv_obj_set_style_border_width(row, 0, 0);
+  lv_obj_set_style_bg_color(row, lv_color_hex(dark ? 0x13181E : 0xFFFFFF), 0);
+  auto line = [&](int x, int y, int width, Str text, uint32_t color, bool small) {
+    auto *l = lv_label_create(row);
+    lv_obj_set_pos(l, x, y);
+    lv_obj_set_size(l, width, 18);
+    lv_obj_set_clickable(l, false);
+    lv_obj_set_style_text_font(l, chat_font(small), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    for (auto &ch : text) if (ch == '\n' || ch == '\r') ch = ' ';
+    lv_label_set_text(l, display_text(text).c_str());
+  };
+  const bool unread = r.flags & UNREAD;
+  Str title = display_name(r);
+  if (r.flags & PINNED) title = "^ " + title;
+  if (r.flags & FAVORITE) title = "* " + title;
+  line(8, 7, w - 84, title, unread ? accent : ink, false);
+  if (r.ts) line(w - 73, 8, 72, stamp(r.ts).substr(6), muted, true);
+  Str subtitle = page_ == CHANNELS ? (r.ts ? Str(r.text) : "No messages yet") :
+                 Str(r.flags & OUTGOING ? "You" : r.sender) + ": " + r.text;
+  if (r.flags & MUTED) subtitle = "Muted  " + subtitle;
+  line(8, 30, w - (unread ? 69 : 15), subtitle, muted, true);
+  if (unread) line(w - 59, 30, 57, page_ == CHANNELS && r.meta[0] ? r.meta : "NEW", accent, true);
+  y_ += 58;
+}
+
+void Controller::close_preview_() {
+  if (preview_) lv_obj_delete(preview_);
+  preview_ = nullptr;
+}
+
+void Controller::show_preview_(const Record &r) {
+  if (!root_ || !preview_allowed(page_ == LOCKED, page_ == CALIBRATE, preview_ != nullptr)) return;
+  incoming_ = r;
+  preview_at_ = millis();
+  const int w = width_() - 12;
+  preview_ = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(preview_);
+  lv_obj_set_pos(preview_, 6, 6);
+  lv_obj_set_size(preview_, w, 161);
+  lv_obj_set_scrollable(preview_, false);
+  lv_obj_set_style_radius(preview_, 13, 0);
+  lv_obj_set_style_bg_opa(preview_, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(preview_, lv_color_hex(0x162532), 0);
+  auto line = [&](int y, int h, const Str &text, uint32_t color) {
+    auto *l = lv_label_create(preview_);
+    lv_obj_set_pos(l, 11, y);
+    lv_obj_set_size(l, w - 22, h);
+    lv_obj_set_style_text_font(l, chat_font(false), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text(l, display_text(text).c_str());
+  };
+  line(10, 18, r.flags & DIRECT ? "DM   " + display_name(r) : display_name(r) + "   " + r.sender, 0x72DFBB);
+  line(36, 68, r.text, 0xFFFFFF);
+  if (!editor_) button_(preview_, 6, 114, w / 2 - 9, 40, "Open", OPEN_PREVIEW, GREEN);
+  button_(preview_, editor_ ? 6 : w / 2 + 2, 114, editor_ ? w - 12 : w / 2 - 8, 40, "Dismiss", CLOSE_PREVIEW, 0x354858);
 }
 
 void Controller::message_bubble_(const Record &record, int action) {
@@ -350,7 +420,7 @@ void Controller::draw_() {
   if (page_ == TIPS) {
     const int step = (h - 84) / 3;
     button_(root_, 4, 2, w - 8, 34, "Quick guide", 0, GREEN);
-    button_(root_, 4, 38, w - 8, step - 3, "Channels: pick a chat.\nWrite: type and tap Send.", 0, TILE);
+    button_(root_, 4, 38, w - 8, step - 3, "Channels > + Join for #1\nSearch checks saved names.", 0, TILE);
     button_(root_, 4, 38 + step, w - 8, step - 3, "Older / Newer: turn pages.\nSwipe up to scroll.", 0, TILE);
     button_(root_, 4, 38 + 2 * step, w - 8, step - 3, "Chat options: find, pin, mute.\n" LV_SYMBOL_OK " Sent    " LV_SYMBOL_OK " Repeated", 0, TILE);
     button_(root_, 4, h - 43, w - 8, 40, "Open chats", NAV + CHATS, GREEN);
@@ -362,11 +432,14 @@ void Controller::draw_() {
   }
   button_(root_, 0, 0, w, 29, "", NAV + NETWORK, 0x101418);
   header_();
-  const char *tabs[] = {"Chats", "Channels", "More"};
-  const Page targets[] = {CHATS, CHANNELS, MORE_MENU};
-  int active = page_ == CHANNELS ? 1 : page_ == CHATS || page_ == THREAD ? 0 : 2;
-  for (int i = 0; i < 3; ++i)
-    button_(root_, i * w / 3, h - 38, w / 3 - 2, 38, tabs[i], NAV + targets[i], active == i ? GREEN : TILE);
+  const char *tabs[] = {"Chats", "Channels", "Contacts", "More"};
+  const Page targets[] = {CHATS, CHANNELS, CONTACTS, MORE_MENU};
+  const int edges[] = {0, w / 5, w / 2, w - w / 5, w};
+  const Page active = page_ == CHANNELS || page_ == CONTACTS || page_ == CHATS ? page_ :
+                      page_ == THREAD ? CHATS : page_ == PROFILE ? CONTACTS : MORE_MENU;
+  for (int i = 0; i < 4; ++i)
+    button_(root_, edges[i], h - 38, edges[i + 1] - edges[i] - 2, 38, tabs[i],
+            NAV + targets[i], active == targets[i] ? GREEN : TILE);
   list_ = lv_obj_create(root_);
   lv_obj_remove_style_all(list_);
   lv_obj_set_pos(list_, 0, 31);
@@ -392,9 +465,9 @@ void Controller::draw_() {
   };
   if (paged(page_)) {
     if (page_ == CHANNELS) {
-      tool(0, "Find", NAV + SEARCH_EDIT);
-      tool(1, channel_search_ ? "All" : "Sync", channel_search_ ? FILTER : REFRESH, GREEN);
-    } else if (page_ == CHATS) tool(0, "Find", NAV + SEARCH_EDIT);
+      tool(0, channel_search_ ? "All" : "Search", channel_search_ ? FILTER : NAV + SEARCH_EDIT);
+      tool(1, "+ Join", JOIN_CHANNEL, GREEN);
+    } else if (page_ == CHATS) tool(0, "Search", NAV + SEARCH_EDIT);
     else if (page_ == CONTACTS) tool(0, "Sync", REFRESH);
     else tool(0, "Back", BACK);
     if (page_ == THREAD) {
@@ -421,13 +494,9 @@ void Controller::draw_() {
     lv_obj_set_y(list_, 70);
     lv_obj_set_height(list_, h - 110);
     if (page_ == CHANNELS) {
-      if (channel_search_) row_("Found: " + channel_query_, FILTER);
-      else if (!offset_ && !recent_search_[0].empty()) {
-        int width = (w - 46) / 3;
-        for (int i = 0; i < 3 && !recent_search_[i].empty(); ++i)
-          button_(list_, 3 + i * width, y_, width - 2, 36, recent_search_[i], RECENT + i, 0x23334B);
-        y_ += 40;
-      }
+      lv_obj_set_height(list_, h - 150);
+      button_(root_, 3, h - 78, w - 6, 37,
+              link_->scanning() ? "Reading channels..." : "Refresh channels", RELOAD_CHANNELS);
     }
     if (page_ == THREAD) {
       if (!offset_) {
@@ -475,10 +544,8 @@ void Controller::draw_() {
         ++shown;
         if (page_ == THREAD) {
           message_bubble_(r, ITEM + i);
-        } else if (page_ == CHANNELS) {
-          Str summary = r.ts ? stamp(r.ts) : "No messages yet";
-          if (r.flags & UNREAD) summary = Str(r.meta) + "   " + summary.substr(r.ts ? 6 : 0);
-          row_(display_name(r) + "\n" + summary, ITEM + i, r.flags & UNREAD ? GREEN : TILE);
+        } else if (page_ == CHANNELS || page_ == CHATS) {
+          conversation_row_(r, ITEM + i);
         } else if (page_ == RESULTS) {
           row_(display_name(r) + "   " + stamp(r.ts) + "\n" + r.sender + ": " + r.text, ITEM + i);
         } else if (page_ == ARCHIVE_LIST) {
@@ -490,8 +557,7 @@ void Controller::draw_() {
           if (r.flags & PINNED) s += "^ ";
           if (r.flags & FAVORITE) s += "* ";
           if (r.flags & MUTED) s += "[M] ";
-          s += display_name(r) + "  " + (page_ == CHATS ? stamp(r.ts).substr(r.ts ? 6 : 0) : Str(r.sender));
-          if (page_ == CHATS) s += "\n" + Str(r.sender) + ": " + r.text;
+          s += display_name(r) + "  " + r.sender;
           button_(list_, 3, y_, width_() - 50, 46, s, ITEM + i, r.flags & UNREAD ? GREEN : TILE);
           y_ += 50;
         }
@@ -500,11 +566,16 @@ void Controller::draw_() {
       message_bubble_(sending_, 0);
       ++shown;
     }
+    if (!shown && !loading_ && page_ == CHANNELS && channel_search_) {
+      row_("No saved match for " + channel_query_);
+      row_("Join a hashtag", JOIN_CHANNEL, GREEN);
+      ++shown;
+    }
     if (!shown)
       row_(loading_         ? "Loading..."
            : filter_        ? "No more matching entries"
            : offset_        ? "End of history"
-           : page_ == CHANNELS ? (channel_search_ ? "No match on radio. Tap All." : "Waiting for radio. Tap Sync.")
+           : page_ == CHANNELS ? "No channels yet. Tap Refresh channels."
            : page_ == RESULTS ? "No matching messages"
            : page_ == CHATS ? "Open Channels to start a chat."
                             : "No saved records");
@@ -528,7 +599,6 @@ void Controller::draw_() {
       toggle(DARK_MODE);
       toggle(INVERT_PANEL);
       row_("Network activity", NAV + ACTIVITY, GREEN);
-      row_("Contacts", NAV + CONTACTS);
       row_("Mesh & radio", NAV + MESH);
       row_("Signal & stats", NAV + STATS);
       row_("Settings", NAV + SETTINGS);
@@ -755,6 +825,12 @@ void Controller::draw_() {
       if (!custom_->state.empty()) row_(custom_->state, REPLY + replies_.size(), GREEN);
       break;
     case CONFIRM:
+      if (confirm_ == JOIN_CHANNEL) {
+        row_("Join " + join_name_ + "?");
+        row_("Anyone with the hashtag can read it. Saves to an empty slot on your radio.");
+        row_("Join channel", OK, GREEN);
+        break;
+      }
       row_(confirm_ == MODE ? "Pause HA TCP until resumed or restarted? Local mode reads the queue. Only 8 recent offline messages can replay to HA."
            : confirm_ == APPLY_POWER ? "Change TX power from " + to_string(link_->power_dbm()) +
              " to " + to_string(power_choice_) + " dBm? Check local limits and antenna gain."
@@ -779,7 +855,7 @@ void Controller::compose_() {
   int w = width_(), h = height_();
   int keys = h > w ? 176 : 141;
   button_(root_, 3, 1, 65, 35, "Back", BACK);
-  button_(root_, w - 68, 1, 65, 35, page_ == SEARCH_EDIT ? "Find" : page_ == RENAME_EDIT ? "Next" :
+  button_(root_, w - 68, 1, 65, 35, page_ == SEARCH_EDIT ? (joining_ ? "Next" : "Search") : page_ == RENAME_EDIT ? "Next" :
           page_ == EDIT_REPLY ? "Save" : "Send", SUBMIT, GREEN);
   counter_ = lv_label_create(root_);
   lv_obj_set_style_text_color(counter_, lv_color_hex(drawn_dark_ ? 0x71E1AD : 0x00594B), 0);
@@ -787,7 +863,7 @@ void Controller::compose_() {
   int top = 38;
   if (h > w) {
     Str title = page_ == COMPOSE ? "To " + display_name(chat_) :
-                page_ == SEARCH_EDIT ? (search_from_ == CHANNELS ? "Find a channel" : "Find a message") :
+                page_ == SEARCH_EDIT ? (joining_ ? "Join hashtag, e.g. #1" : search_from_ == CHANNELS ? "Search saved channels" : "Search messages") :
                 page_ == RENAME_EDIT ? "Radio name" : "Quick reply";
     button_(root_, 2, top, w - 4, 28, title, 0, TILE);
     top += 30;
@@ -824,7 +900,7 @@ void Controller::compose_() {
 }
 
 void Controller::update_count_() {
-  int limit = page_ == SEARCH_EDIT ? 64 : page_ == RENAME_EDIT ? 31 : page_ == EDIT_REPLY ? 96 : budget(chat_.key, node_);
+  int limit = page_ == SEARCH_EDIT ? (joining_ ? 31 : 64) : page_ == RENAME_EDIT ? 31 : page_ == EDIT_REPLY ? 96 : budget(chat_.key, node_);
   int left = limit - int(strlen(lv_textarea_get_text(editor_)));
   lv_label_set_text(counter_, limit ? (to_string(left) + " bytes").c_str() : "Need radio name");
 }
@@ -852,6 +928,7 @@ void Controller::send_(const Str &body) {
 }
 
 void Controller::handle_(int a) {
+  if (preview_ && a != OPEN_PREVIEW && a != CLOSE_PREVIEW) close_preview_();
   if (a >= TAKE) {
     link_->takeover(minutes[a - TAKE]);
     paint_ = true;
@@ -876,10 +953,31 @@ void Controller::handle_(int a) {
     paint_ = true;
     return;
   }
-  if (a >= RECENT) {
-    channel_query_ = recent_search_[a - RECENT];
-    channel_search_ = true;
-    go_(CHANNELS);
+  if (a == OPEN_PREVIEW || a == CLOSE_PREVIEW) {
+    if (!preview_) return;
+    close_preview_();
+    if (a == OPEN_PREVIEW && page_ != LOCKED && !editor_) {
+      chat_ = incoming_;
+      back_ = CHATS;
+      go_(THREAD);
+    }
+    return;
+  }
+  if (a == JOIN_CHANNEL || a == RELOAD_CHANNELS) {
+    if (page_ != CHANNELS) return;
+    if (link_->scanning()) return notice_("Channel scan running");
+    if (a == RELOAD_CHANNELS) {
+      if (!link_->channels()) return notice_("Radio busy / offline");
+      channel_search_ = false;
+      go_(CHANNELS);
+      notice_("Refreshing channels...");
+    } else {
+      joining_ = true;
+      query_ = channel_search_ && !channel_query_.empty() ? channel_query_ : "#";
+      if (query_.front() != '#') query_ = "#" + query_;
+      search_from_ = CHANNELS;
+      go_(SEARCH_EDIT);
+    }
     return;
   }
   if (a >= ITEM) {
@@ -919,6 +1017,7 @@ void Controller::handle_(int a) {
       return;
     }
     if (a == NAV + SEARCH_EDIT && page_ != RESULTS) {
+      joining_ = false;
       query_ = page_ == CHANNELS ? channel_query_ : "";
       search_from_ = page_ == CHANNELS ? CHANNELS : page_ == OPTIONS ? THREAD : CHATS;
     }
@@ -1000,7 +1099,7 @@ void Controller::handle_(int a) {
           go_(STATS);
           break;
         case CONFIRM:
-          go_(confirm_ == ERASE ? OPTIONS : (confirm_ == RENAME || confirm_ == APPLY_POWER) ? RADIO : confirm_ == MODE || confirm_ == FLOOD ? MESH : SETTINGS);
+          go_(confirm_ == JOIN_CHANNEL ? CHANNELS : confirm_ == ERASE ? OPTIONS : (confirm_ == RENAME || confirm_ == APPLY_POWER) ? RADIO : confirm_ == MODE || confirm_ == FLOOD ? MESH : SETTINGS);
           break;
         default:
           go_(SETTINGS);
@@ -1044,11 +1143,17 @@ void Controller::handle_(int a) {
         } else if (page_ == SEARCH_EDIT) {
           query_ = input;
           if (search_from_ == CHANNELS) {
-            for (int i = 2; i > 0; --i) {
-              if (recent_search_[i - 1] == input) continue;
-              if (recent_search_[0] != input) recent_search_[i] = recent_search_[i - 1];
+            if (joining_) {
+              if (input.front() != '#') input = "#" + input;
+              if (!meshcore_ble_bridge::Companion::hashtag(input)) {
+                lv_label_set_text(counter_, "Check tag");
+                break;
+              }
+              join_name_ = input;
+              confirm_ = JOIN_CHANNEL;
+              go_(CONFIRM);
+              break;
             }
-            recent_search_[0] = input;
             channel_query_ = input;
             channel_search_ = true;
             go_(CHANNELS);
@@ -1149,7 +1254,13 @@ void Controller::handle_(int a) {
       go_(CONFIRM);
       break;
     case OK:
-      if (confirm_ == MODE) {
+      if (page_ != CONFIRM) break;
+      if (confirm_ == JOIN_CHANNEL) {
+        bool started = link_->channels(join_name_);
+        channel_search_ = false;
+        go_(CHANNELS);
+        notice_(started ? "Checking free slots..." : "Radio busy / offline");
+      } else if (confirm_ == MODE) {
         notice_(link_->set_local_only(true) ? "HA paused / starting local" : "Radio busy");
         go_(MESH);
       } else if (confirm_ == APPLY_POWER) {

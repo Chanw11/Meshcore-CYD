@@ -38,6 +38,12 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
       return radio_.send(target, body, stamp, millis(), true);
     return local_ready() && radio_.send(target, body, stamp, millis());
   }
+  bool channels(const std::string &name = {}) {
+    return ready_ && !pause_pending_ && (tcp_connected() || local_ready()) &&
+           radio_.start_channels(name, millis());
+  }
+  uint32_t visible_channels() const { return radio_.visible_channels(); }
+  bool scanning() const { return radio_.channels_active(); }
   bool rename(const std::string &name) { return local_ready() && radio_.rename(name); }
   int power_dbm() const { return radio_.power_dbm(); }
   int max_dbm() const { return radio_.max_dbm(); }

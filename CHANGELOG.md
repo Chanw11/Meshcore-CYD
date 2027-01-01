@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.17
+
+- Join a hashtag from Channels > + Join. For #1, enter 1 after the prefilled #, tap Next and confirm Join channel. A matching channel opens without another write.
+- Search saved names, refresh directly from BLE, and see unread counts, times and message previews. Chats, Channels, Contacts and More have dedicated tabs.
+- Wake channel defaults to on. A sleeping unlocked display shows a message card for 12 seconds. Saved settings, mute and quiet hours still apply.
+- Home Assistant keeps its TCP connection and inbox ownership during normal channel operations. No new integration or automation is required.
+
 ## 0.1.0-alpha.16
 
 - Remove the extra outgoing bubble that could remain after a send was saved.

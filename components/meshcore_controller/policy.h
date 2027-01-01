@@ -23,6 +23,14 @@ inline int budget(const std::string &target, const std::string &name) {
   if (!channel_key(target)) return 160;
   return name.empty() ? 0 : std::max(0, 158 - int(name.size()));
 }
+inline bool preview_allowed(bool locked, bool calibrating, bool showing) {
+  return !locked && !calibrating && !showing;
+}
+
+inline bool wake_message(bool quiet, bool enabled, bool mentioned, bool wake_mentions) {
+  return !quiet && (enabled || (mentioned && wake_mentions));
+}
+
 inline bool quiet_time(int h, int start, int end) {
   return start < end ? h >= start && h < end : h >= start || h < end;
 }

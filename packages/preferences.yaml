@@ -130,7 +130,7 @@ switch:
     name: Wake channel
     id: pref_wake_channel
     optimistic: true
-    restore_mode: RESTORE_DEFAULT_OFF
+    restore_mode: RESTORE_DEFAULT_ON
   - platform: template
     name: Dark mode
     id: pref_dark

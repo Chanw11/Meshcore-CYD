@@ -40,7 +40,18 @@ void Controller::on_wire_(const meshcore_ble_bridge::RadioEvent &e) {
     message(e.target, e.name, e.sender, e.body, e.stamp, e.status, e.info, true);
   } else if (e.kind == "contact") {
     if (sd_->can_append()) contact(e.target, e.name, e.sender, e.info);
+  } else if (e.kind == "joined") {
+    if (page_ == CHANNELS) {
+      chat_ = {};
+      copy_text(chat_.key, e.target);
+      copy_text(chat_.name, e.name);
+      back_ = CHANNELS;
+      result_page_ = 0;
+      go_(THREAD);
+    }
+    notice_(e.body);
   } else if (e.kind == "status") {
+    if (page_ == CHANNELS) pending_ = true;
     notice_(e.body);
   }
   if (e.kind == "radio" || e.rssi < 0 || e.snr > -100)
@@ -213,7 +224,8 @@ void Controller::receive_(const Record &r, bool live) {
     if (incoming && !(r.flags & MUTED)) {
       Alert a = mention ? MENTION : (r.flags & FAVORITE) ? STAR : (r.flags & DIRECT) ? DIRECT_MSG : CHANNEL;
       pulse_.start(a, millis(), value(SPEED), pulses_[a]);
-      if (!quiet_() && (on(r.flags & DIRECT ? WAKE_DM : WAKE_CH) || (mention && on(WAKE_MENTION)))) {
+      if (wake_message(quiet_(), on(r.flags & DIRECT ? WAKE_DM : WAKE_CH), mention, on(WAKE_MENTION))) {
+        if (asleep_ || !on(SCREEN)) show_preview_(r);
         last_input_ = millis();
         toggles_[SCREEN]->turn_on();
       }
@@ -300,6 +312,8 @@ void Controller::loop() {
     update_light_(now);
     return;
   }
+  if (preview_ && !touch_down_ && (now - preview_at_ >= 12000 || !on(SCREEN) || page_ == LOCKED ||
+                                   page_ == CALIBRATE)) close_preview_();
   if (lv_display_get_inactive_time(nullptr) < 100) last_input_ = now;
   if (page_ != CALIBRATE && !asleep_ && on(SCREEN) && now - last_input_ > value(TIMEOUT_S) * 1000)
     toggles_[SCREEN]->turn_off();

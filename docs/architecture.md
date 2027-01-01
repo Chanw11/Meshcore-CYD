@@ -6,9 +6,9 @@ Review baseline (short Git revisions, open issues include PRs)
 
 - [Bridge db6bfde](https://github.com/matthew73210/meshcore-ble-bridge/tree/db6bfde) seeks maintenance. Vendor locally, review MTU handling (#5), require authenticated BLE before accepting TCP. Allow one fixed HA source IP. TCP itself has no authentication. Restrict the LAN.
 - [Companion 0ec9083](https://github.com/meshcore-dev/MeshCore/blob/0ec9083/docs/companion_protocol.md) CMD_SYNC_NEXT_MESSAGE consumes queue entries. [Python fb2279f](https://github.com/meshcore-dev/meshcore_py/blob/fb2279f/src/meshcore/tcp_cx.py) implements a length-framed byte stream. Retries (#4255) and queue synchronization (#4208) make automatic replay risky.
-- HA owns inbox reads while TCP is connected. The CYD shares the BLE command stream using the [text queue](standalone.md) and pauses socket reads while waiting for a local send reply.
+- HA owns inbox reads while TCP is connected. The CYD shares the BLE command stream using the [text queue](standalone.md) and pauses socket reads while waiting for a local send or channel reply. Slot scans let HA requests run between reads. See [channel operations](bridge.md).
 - ESPHome 2026.12.3, ESP-IDF, [LVGL](https://esphome.io/components/lvgl/) 9.6.0. No installed native SDSPI platform. Use IDF FAT on SPI3 with a separate worker. SPI2 for [MIPI display](https://esphome.io/components/display/mipi_spi/), software SPI for touch. Start near 19 KiB partial buffer, measure internal heap and OTA headroom. [Board evidence](https://github.com/ShanukJ/cyd-starlink/blob/main/docs/hardware/esp32-2432s028-st7789.md) leaves panel selection provisional.
-- [MeshCore navigation](https://meshcore.co.uk/blog/meshos-2.html) mixes direct and channel activity. Use five persistent tabs with a small reusable content area and full-screen composition.
+- [MeshCore navigation](https://meshcore.co.uk/blog/meshos-2.html) mixes direct and channel activity. Use four persistent tabs with a small reusable content area and full-screen composition.
 
 ## Build sequence and gates
 
