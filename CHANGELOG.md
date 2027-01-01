@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.16
+
+- Remove the extra outgoing bubble that could remain after a send was saved.
+- Combine accepted and repeated or acknowledged states before paging through history. Keep the original SD journal and exports intact.
+- Keep delivery updates from shifting older pages and ignore late keyboard submits after leaving the editor.
+- Show Sent / No ACK when a direct message was accepted but no acknowledgment arrived.
+
 ## 0.1.0-alpha.15
 
 - Prevent Home Assistant self-telemetry requests from blocking queued CYD messages.

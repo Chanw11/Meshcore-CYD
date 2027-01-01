@@ -468,8 +468,7 @@ void Controller::draw_() {
           bool updated = false;
           for (int newer = 0; newer < i; ++newer) {
             const auto &next = rows_[newer];
-            if ((next.flags & OUTGOING) && next.ts == r.ts && !strcmp(next.text, r.text) &&
-                strcmp(next.meta, r.meta)) updated = true;
+            if (same_send(next, r) && strcmp(next.meta, r.meta)) updated = true;
           }
           if (updated) continue;
         }
@@ -1034,6 +1033,9 @@ void Controller::handle_(int a) {
       go_(CONTACTS);
       break;
     case SUBMIT:
+      // A second keyboard event may arrive after navigation but before redraw.
+      if (!editor_ || (page_ != COMPOSE && page_ != EDIT_REPLY && page_ != SEARCH_EDIT && page_ != RENAME_EDIT))
+        break;
       if (page_ == SEARCH_EDIT || page_ == RENAME_EDIT) {
         Str input = lv_textarea_get_text(editor_);
         if (input.empty() || input.find_first_not_of(" \t\r\n") == Str::npos ||

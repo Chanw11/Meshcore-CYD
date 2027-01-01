@@ -7,7 +7,7 @@
 
 The CYD receives and sends chats through a MeshCore BLE companion. With the Home Assistant TCP bridge connected it mirrors live traffic. Without a TCP client it reads the companion directly. Your existing ESPHome YAML works in both modes.
 
-**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.15` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
+**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.16` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
 
 | Terminal | Hardware | Home Assistant |
 | --- | --- | --- |

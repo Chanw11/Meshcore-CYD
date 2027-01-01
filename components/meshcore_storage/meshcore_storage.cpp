@@ -560,6 +560,7 @@ void Storage::history_(const char *key, uint32_t &offset, bool exporting, const 
     }
   }
   Frame frame{};
+  DeliveryWindow delivery;
   uint32_t read_to = 0, written = 0, visited = 0;
   uint8_t prefs = 0;
   const auto now = uint32_t(::time(nullptr));
@@ -594,6 +595,7 @@ void Storage::history_(const char *key, uint32_t &offset, bool exporting, const 
       if (!(r.flags & UNREAD) && expired(r, now, days)) continue;
       r.flags = (r.flags & ~PREFERENCES) | prefs;
       if (!matches(r, filter) || !search_match(r, query)) continue;
+      if (delivery.superseded(r)) continue;
       SignalPoint point{};
       if (batch && !parse_signal(r, point)) continue;
       if (offset) {
@@ -620,6 +622,7 @@ void Storage::history_(const char *key, uint32_t &offset, bool exporting, const 
 void Storage::cached_(Request &req) {
   const char *key = req.row.key;
   bool contacts = !strcmp(key, "contacts");
+  DeliveryWindow delivery;
   bool searching = !*key && req.row.text[0];
   auto &offset = req.arg;
   for (unsigned i = 0; i < 4; ++i) {
@@ -640,7 +643,7 @@ void Storage::cached_(Request &req) {
     if (req.op == Op::LOAD) {
       if (!contacts && (r.flags & CONTACT)) continue;
       if (searching && !matches(r, req.row.flags)) continue;
-      if (!search_match(r, req.row.text)) continue;
+      if (!search_match(r, req.row.text) || delivery.superseded(r)) continue;
       if (offset) --offset;
       else emit_(r, false);
     } else if (req.op == Op::FLAGS) {

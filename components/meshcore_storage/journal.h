@@ -37,6 +37,46 @@ inline uint32_t crc32(const void *src, size_t len) {
 
 inline uint32_t key_id(const char *key) { return crc32(key, strlen(key)); }
 
+// A send and its receipts have distinct archive IDs, but share a bubble.
+inline bool same_send(const Record &a, const Record &b) {
+  return (a.flags & b.flags & OUTGOING) && a.ts == b.ts && !strcmp(a.key, b.key) &&
+         !strcmp(a.text, b.text);
+}
+
+inline bool replaces_preview(const Record &preview, const Record &row) {
+  if (!preview.key[0] || !strncmp(preview.meta, "queued ", 7)) return false;
+  return same_send(preview, row);
+}
+
+inline bool is_receipt(const Record &row) {
+  return (row.flags & OUTGOING) &&
+         (!strncmp(row.meta, "repeated ", 9) || !strncmp(row.meta, "delivered ", 10) ||
+          !strncmp(row.meta, "unconfirmed ", 12) || !strncmp(row.meta, "ack ", 4));
+}
+
+// Scan newest first, before applying pagination. Track only terminal receipts
+// and scope this bounded window to a single journal (or the four RAM rows).
+struct DeliveryWindow {
+  struct Receipt { uint32_t ts, key, body; };
+  Receipt recent[8]{};
+  unsigned count{}, next{};
+
+  bool superseded(const Record &row) {
+    if (!(row.flags & OUTGOING) || !row.ts) return false;
+    Receipt r{row.ts, key_id(row.key), key_id(row.text)};
+    if (is_receipt(row)) {
+      recent[next] = r;
+      next = (next + 1) % 8;
+      if (count < 8) ++count;
+    } else if (!strncmp(row.meta, "accepted ", 9) || !strncmp(row.meta, "submitted ", 10) ||
+               !strncmp(row.meta, "sent ", 5)) {
+      for (unsigned i = 0; i < count; ++i)
+        if (recent[i].ts == r.ts && recent[i].key == r.key && recent[i].body == r.body) return true;
+    }
+    return false;
+  }
+};
+
 // Each sector has a self-contained checkpoint. A settings change appends
 // a snapshot of the last message, excluded from history by the control bit.
 struct Frame {

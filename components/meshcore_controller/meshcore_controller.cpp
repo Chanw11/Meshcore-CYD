@@ -65,6 +65,11 @@ void Controller::message(const Str &target, const Str &name, const Str &sender, 
     r.flags |= HISTORICAL;
   else
     r.flags |= OUTGOING;
+  // Live and replayed receipts share an ID. Different send states remain distinct.
+  Str identity = target.substr(0, 12) + "|" + std::to_string(stamp) + "|" +
+                 (channel_key(target) ? sender : "") + "|" + body;
+  if (r.flags & OUTGOING) identity += "|" + status;
+  r.id = key_id(identity.c_str());
   // Show the latest local result even while the archive worker is busy.
   if (wire && (r.flags & OUTGOING) && !strcmp(sending_.key, r.key) &&
       !strcmp(sending_.text, r.text) && !strncmp(sending_.meta, "queued ", 7) &&
@@ -75,11 +80,6 @@ void Controller::message(const Str &target, const Str &name, const Str &sender, 
       paint_ = true;
     }
   }
-  // Live and replayed receipts share an ID. Different send states remain distinct.
-  Str identity = target.substr(0, 12) + "|" + std::to_string(stamp) + "|" +
-                 (channel_key(target) ? sender : "") + "|" + body;
-  if (r.flags & OUTGOING) identity += "|" + status;
-  r.id = key_id(identity.c_str());
   // HA can use receipt time and a full DM key while the radio reports
   // sender time and a six-byte prefix. Pair these without matching across channels.
   const bool incoming = status == "rx";
@@ -181,7 +181,7 @@ void Controller::receive_(const Record &r, bool live) {
     if (r.key[0]) {
       if (!reload_ && count_ < 4) {
         rows_[count_++] = r;
-        if (page_ == THREAD && sending_.id && sending_.id == r.id) sending_ = {};
+        if (page_ == THREAD && replaces_preview(sending_, r)) sending_ = {};
       }
       return;
     }
@@ -198,7 +198,7 @@ void Controller::receive_(const Record &r, bool live) {
     paint_ = true;
     return;
   }
-  if (sending_.id && sending_.id == r.id && (page_ != THREAD || offset_ || strcmp(chat_.key, r.key))) sending_ = {};
+  if (replaces_preview(sending_, r) && (page_ != THREAD || offset_ || strcmp(chat_.key, r.key))) sending_ = {};
   if (!(r.flags & (CONTACT | HISTORICAL))) {
     for (int i = 5; i > 0; --i) packet_[i] = std::move(packet_[i - 1]);
     packet_[0] = Str(r.sender) + "  " + r.meta;
@@ -223,7 +223,10 @@ void Controller::receive_(const Record &r, bool live) {
     }
   }
   if (page_ == THREAD && !(r.flags & CONTACT) && !strcmp(chat_.key, r.key)) {
-    if ((r.flags & OUTGOING) && !offset_) {
+    if (is_receipt(r)) {
+      // A receipt replaces a row. Never shift older pages or steal the scroll position.
+      if (!offset_) pending_ = true;
+    } else if ((r.flags & OUTGOING) && !offset_) {
       refresh_();
     } else if (offset_ || (list_ && lv_obj_get_scroll_bottom(list_) > 10)) {
       ++offset_;
@@ -351,7 +354,9 @@ void Controller::loop() {
       mounted_ = sd_->mounted();
       pending_ = true;
     }
-    if (pending_ && !touch_down_ && !loading_ && page_ != COMPOSE && page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
+    const bool reading = page_ == THREAD && list_ && lv_obj_get_scroll_bottom(list_) > 10;
+    if (pending_ && !reading && !touch_down_ && !loading_ && page_ != COMPOSE &&
+        page_ != SEARCH_EDIT && page_ != RENAME_EDIT) refresh_();
     if (bar_) header_();
     if (page_ == NETWORK || page_ == PHONE || page_ == ANTENNA || page_ == CARD ||
         page_ == RADIO || page_ == MESH) paint_ = true;

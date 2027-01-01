@@ -4,6 +4,38 @@
 
 using namespace esphome::meshcore_storage;
 
+void test_delivery() {
+  Record accepted{"c1", "Me", "Hello", "accepted ", "#test", 123, 1, OUTGOING};
+  auto repeat = accepted;
+  repeat.id = 2;
+  strcpy(repeat.meta, "repeated 1 hops");
+  DeliveryWindow view;
+  assert(!view.superseded(repeat));
+  assert(replaces_preview(accepted, repeat) && replaces_preview(accepted, accepted));
+  auto queued = accepted;
+  strcpy(queued.meta, "queued ");
+  assert(!replaces_preview(queued, repeat));
+  auto other = accepted;
+  other.ts++;
+  assert(!view.superseded(other) && !replaces_preview(accepted, other));
+  other = accepted;
+  strcpy(other.key, "c2");
+  assert(!view.superseded(other) && !replaces_preview(accepted, other));
+  other = accepted;
+  other.flags = UNREAD;
+  assert(!view.superseded(other) && !replaces_preview(accepted, other));
+  // A previous page of intervening messages must not expose the old status.
+  for (int i = 0; i < 4; ++i) assert(!view.superseded(other));
+  assert(view.superseded(accepted));
+  strcpy(repeat.meta, "delivered 20 ms");
+  DeliveryWindow direct;
+  assert(!direct.superseded(repeat) && direct.superseded(accepted));
+  strcpy(repeat.meta, "unconfirmed ");
+  DeliveryWindow timed_out;
+  assert(is_receipt(repeat) && !is_receipt(accepted));
+  assert(!timed_out.superseded(repeat) && timed_out.superseded(accepted));
+}
+
 void test_search_and_graph() {
   Record row{"c:1", "Ada", "Testing 123", "3 hops", "#test", 100, 42, PINNED | MUTED | UNREAD};
   assert(search_match(row, "tiNg 123") && search_match(row, "adA") && search_match(row, "#TEST"));
@@ -40,6 +72,7 @@ void test_search_and_graph() {
 
 int main(int argc, char **argv) {
   assert(argc == 2);
+  test_delivery();
   test_search_and_graph();
   const char *file = argv[1];  // Use a new file inside a temporary directory.
   Frame frame{};

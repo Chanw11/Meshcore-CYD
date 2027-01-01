@@ -5,7 +5,7 @@
 In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.15
+  meshcore_cyd_release: v0.1.0-alpha.16
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Calibrate once on the new build. No HA files or updater are required.
@@ -22,11 +22,13 @@ Tap **Write**, type and tap **Send**. The CYD queues the text directly on its BL
 
 The latest accepted draft appears immediately as **Queued for radio**. **Sent** means the companion accepted it. **Repeated** requires a matching transmission heard back. **Queue timed out** means the CYD never dispatched it. For **Unconfirmed**, check the other end before resending.
 
+The preview and saved message share one bubble. The CYD scans history newest first and tracks the last eight delivery receipts per journal to hide earlier send states across page boundaries. The raw SD journal and JSONL export still contain separate status events. No card cleanup is needed.
+
 The queue holds three waiting messages in RAM. A direct message can have one pending acknowledgment at a time. A full queue or unavailable radio leaves the draft in place. Waiting entries expire after 15 seconds. Unsent entries fail on disconnect. An interrupted transmission has unknown delivery and is never automatically retried.
 
 - **Sent** with a green check means the companion accepted your message for transmission.
 - **Repeated** adds a second green check when the CYD hears a matching channel packet with a nonempty flood path. It watches the last three accepted local channel sends for 60 seconds. The radio must supply channel information and a complete raw receive event. A missed copy, long packet or unavailable channel information can leave only Sent visible. A repeat gives no proof that a particular person read the message.
-- **ACK received** identifies a matching direct-message acknowledgment. **Submitted** and **Unconfirmed** have no green check.
+- **ACK received** identifies a matching direct-message acknowledgment. **Sent / No ACK** means the companion accepted the direct message but the acknowledgment window expired. **Submitted** and **Unconfirmed** have no green check.
 
 Open Channels, tap Find, enter the channel name, and choose a result. The list searches saved companion channels. Configure new channel keys on the companion. The three most recent search terms appear as shortcuts until restart.
 

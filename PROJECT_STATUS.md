@@ -33,3 +33,5 @@ Alpha.13 separates chat captions from message bodies. Portrait firmware linked a
 Alpha.14 adds shared BLE text queueing, repeat and ACK indicators and a first-boot guide. Portrait build used 1,615,509 bytes flash and 76,594 bytes static RAM. Alternate landscape generation and host suites passed. Repeat matching tests use a simulated encoder. Live radio echoes, TCP concurrency, runtime heap and display verification are pending.
 
 Alpha.15 fixes blocked sends after push-only self telemetry and adds immediate send feedback and compact emoji. Host suites and alternate landscape generation passed. Portrait linked at 1,619,089 bytes flash and 77,234 bytes static RAM. Live HA traffic, radio delivery and physical display checks remain pending.
+
+Alpha.16 reconciles temporary bubbles with archived delivery events before paging. Direct BLE sends remain local to CYD history. Host suites and alternate landscape generation passed. Portrait linked at 1,619,737 bytes flash and 77,234 bytes static RAM. Verify one received copy and one bubble on hardware.
