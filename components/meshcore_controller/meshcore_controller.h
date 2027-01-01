@@ -54,7 +54,7 @@ enum Page {
   LOG_TESTS,
   HARDWARE,
   SEARCH_EDIT, RESULTS, ARCHIVE_LIST, GRAPH, ACTIVITY, RENAME_EDIT, ROUTE, POWER_EDIT,
-  CHANNELS, MORE_MENU, TIPS, COMPANION, MAC_EDIT, PIN_EDIT, CALIBRATE
+  CHANNELS, SYSTEM_MENU, DATA_MENU, TIPS, COMPANION, MAC_EDIT, PIN_EDIT, IP_EDIT, CALIBRATE
 };
 
 class Controller final : public Component, public api::CustomAPIDevice {
@@ -131,9 +131,14 @@ class Controller final : public Component, public api::CustomAPIDevice {
   void update_controls_(uint32_t now);
   void control_action_(int a);
   uint64_t pair_mac_{};
-  uint32_t pair_pin_{};
+  uint32_t pair_pin_{}, pair_ip_{};
+  bool saving_profile_{};
+  void finish_profile_(bool ok);
+  void footer_(lv_obj_t *parent);
+  lv_obj_t *icons_{}, *feedback_{};
+  int icon_state_{-1};
   bool pin_changed_{};
-  bool pairing_editor_() const { return page_ == MAC_EDIT || page_ == PIN_EDIT; }
+  bool pairing_editor_() const { return page_ == IP_EDIT || page_ == MAC_EDIT || page_ == PIN_EDIT; }
   TouchCalibration calibration_;
   bool show_guide_{true};
   void finish_calibration_();

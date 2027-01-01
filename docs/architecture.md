@@ -1,5 +1,7 @@
 # Architecture and implementation plan
 
+The CYD boots from an internal profile. A fresh AES-GCM key and nonce protect each save. With SD mounted, the worker writes and verifies the inactive meshcore/radio0.bin or radio1.bin before the controller commits the key and encrypted packet to preferences. A reset discards the active key. SD copies are write-only mirrors. The bridge installs a single IPv4 host filter before polling TCP. A missing host prevents listening.
+
 ## Evidence and boundaries
 
 Review baseline (short Git revisions, open issues include PRs)

@@ -7,7 +7,7 @@
 
 The CYD receives and sends chats through a MeshCore BLE companion. With the Home Assistant TCP bridge connected it mirrors live traffic. Without a TCP client it reads the companion directly. Your existing ESPHome YAML works in both modes.
 
-**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.19` and choose **Install → Wirelessly** in Device Builder. No Home Assistant files are required for local chat. [Standalone use and limitations](docs/standalone.md)
+**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.20` and choose **Install → Wirelessly** in Device Builder. If you previously used only YAML secrets for pairing, have those three values handy to enter once after OTA. No Home Assistant files are required. [Standalone use and limitations](docs/standalone.md)
 
 | Terminal | Hardware | Home Assistant |
 | --- | --- | --- |
@@ -18,33 +18,33 @@ The CYD receives and sends chats through a MeshCore BLE companion. With the Home
 - **Chats** shows recent activity and unread markers. Open a thread and tap **Write** or **Quick reply**. **Chat options** contains history search, mute and export.
 - **Channels** shows saved names, latest messages and unread activity. Tap **Search** to filter names or **Refresh channels** to read the radio over BLE.
 - **Contacts** opens the directory for direct messages.
-- **More** opens activity, radio, signal history and settings.
+- **Back** stays at bottom left. **Home** at bottom right returns to Chats.
 
-Pull down from the clock or tap **More → Quick controls** for Wi-Fi, Bluetooth, phone handoff, dark mode, quiet hours and the Companion shortcut. Turn Wi-Fi back on before OTA. Wi-Fi and Bluetooth start enabled after a reboot.
+Pull down from the three dots for quick controls and tap the gear for **Settings**. Tap the clock or icons for connection details. White Bluetooth and Wi-Fi icons mean enabled. A blue house means the ESPHome API is connected, and a green antenna means the companion is ready. A gray slash means off or disconnected.
 
-Open **More → Radio → Companion** to edit **BLE MAC** and **BLE PIN**. Tap **Set** after each entry, then **Save and restart**. The [local pairing override](docs/bridge.md#companion-settings) survives OTA. Keep the original Device Builder secrets as fallback values.
+On first use enter **BLE MAC**, **BLE PIN** and the **Home Assistant IP** on the CYD. Tap **Set** for each, then **Save and restart**. Leave the IP empty to keep TCP disabled. Pull down and tap **Companion** to edit later. [Pairing and recovery](docs/bridge.md#companion-settings)
 
 Swipe left on a row for **Settings**. In Chats, **Clear** deletes the local conversation history. In Channels, **Leave** removes a joined hashtag from the radio for all clients and keeps the SD archive. Both ask for confirmation. The moving line in the header shows when the CYD is working.
 
-Normal OTA updates retain valid touch calibration and skip the initial guide. Open **More → Quick guide** to see it again.
+OTA retains valid calibration. Find the guide in **Settings / System & help**.
 
 To join **#1**, tap **Channels → + Join**, type **1** after the prefilled **#**, then tap **Next → Join channel**. The CYD checks for a free slot and verifies the result. Anyone who knows the hashtag can read it. HA stays connected.
 
-Incoming messages wake the screen by default and show a 12-second preview. Saved preferences persist. Check **More → Settings → Display & quiet hours → Wake channel** after an upgrade.
+Incoming messages wake the screen by default and show a 12-second preview. Saved preferences persist. Check **Settings / Notifications → Wake channel** after an upgrade.
 
-Tap **More → Dark mode** for black backgrounds and white text. If black looks white with Dark mode on, toggle **More → Invert colors** once to correct the panel. Both choices persist. Tap the clock for the running firmware version.
+Pull down to switch **Dark mode**. If black looks white, use **Settings / Display & touch / Invert colors**.
 
 Portrait and Eastern time are the defaults. Existing overrides under substitutions take precedence. Set timezone to America/New_York for EST/EDT and rotation to "0" for portrait or "90" for landscape. The status bar opens connection details, including the IP address.
 
 ## Quick start
 
-Already created a generic ESP32 device in Device Builder? **Keep its YAML** and paste [device-builder-add-on.yaml](device-builder-add-on.yaml) at the bottom, after captive_portal. Your generated API key and hotspot password stay in place. Add only the three MeshCore-specific keys from the example secrets file.
+Already created a generic ESP32 device in Device Builder? **Keep its YAML** and paste [device-builder-add-on.yaml](device-builder-add-on.yaml) at the bottom, after captive_portal. Your generated API key and hotspot password stay in place. No extra secrets are needed.
 
 For a fresh setup with credentials in the Secrets editor, use the full replacement below.
 
 1. Identify your CYD display preset and back up the current firmware and SD card. The default is ST7789V. Set panel to ESP32-2432S028 for a confirmed ILI9341 board. [Hardware guide](docs/hardware.md)
 2. In ESPHome Device Builder 2026.12.3, open your meshcore-cyd device and replace its entire YAML with the GitHub-backed config. ESPHome fetches the firmware package and all three external components from the pinned tag. [Device Builder YAML](device-builder.yaml)
-3. Before replacing the YAML, save your existing API key as api_key and fallback hotspot password as meshcore_cyd_fallback_password in Device Builder's Secrets editor. Add the companion radio and HA values from the example. Keep your existing Wi-Fi secrets. Keep secrets.yaml private. Restrict TCP port 5000 to the HA host. [Example secrets](secrets.example.yaml)
+3. Before replacing the YAML, save your existing API key as api_key and fallback hotspot password as meshcore_cyd_fallback_password in Device Builder's Secrets editor. Keep your existing Wi-Fi secrets. Keep secrets.yaml private. Restrict TCP port 5000 to the HA host. [Example secrets](secrets.example.yaml)
 4. Validate and compile, then flash the CYD by USB. [Installation](docs/installation.md) · [Optional HA adapter](docs/home_assistant.md)
 
 ## Use it in a browser

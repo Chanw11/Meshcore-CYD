@@ -2,7 +2,6 @@
 
 import esphome.codegen as cg
 from esphome.components import ble_client, socket
-from esphome.components.ble_device_base import validate_passkey
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_PORT
 
@@ -26,7 +25,7 @@ CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(MeshCoreBLEBridge),
-            cv.Required("default_pin"): validate_passkey,
+            cv.Required("default_pin"): cv.int_range(min=-1, max=999999),
             cv.Required("allowed_client"): single_host,
             cv.Optional(CONF_PORT, default=5000): cv.port,
             cv.Optional("reconnect_seconds", default=3): cv.int_range(min=1, max=60),

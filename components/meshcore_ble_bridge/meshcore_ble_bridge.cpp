@@ -13,6 +13,28 @@ namespace esphome::meshcore_ble_bridge {
 static constexpr const char *TAG = "meshcore_bridge";
 using esp32_ble_tracker::ESPBTUUID;
 
+// The removable card gets only a nonce, ciphertext and authentication tag.
+static bool crypt_profile(bool seal, uint8_t *key, uint8_t *packet, uint32_t *fields) {
+  if (psa_crypto_init() != PSA_SUCCESS) return false;
+  if (seal && (psa_generate_random(key, 16) != PSA_SUCCESS ||
+               psa_generate_random(packet, 12) != PSA_SUCCESS)) return false;
+  psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_type(&attr, PSA_KEY_TYPE_AES);
+  psa_set_key_bits(&attr, 128);
+  psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_ENCRYPT | PSA_KEY_USAGE_DECRYPT);
+  psa_set_key_algorithm(&attr, PSA_ALG_GCM);
+  mbedtls_svc_key_id_t id{};
+  auto result = psa_import_key(&attr, key, 16, &id);
+  psa_reset_key_attributes(&attr);
+  if (result != PSA_SUCCESS) return false;
+  size_t length = 0;
+  auto *plain = reinterpret_cast<uint8_t *>(fields);
+  result = seal ? psa_aead_encrypt(id, PSA_ALG_GCM, packet, 12, nullptr, 0, plain, 16, packet + 12, 32, &length)
+                : psa_aead_decrypt(id, PSA_ALG_GCM, packet, 12, nullptr, 0, packet + 12, 32, plain, 16, &length);
+  psa_destroy_key(id);
+  return result == PSA_SUCCESS && length == (seal ? 32 : 16);
+}
+
 void MeshCoreBLEBridge::setup() {
   // Encode only locally authored text with the authenticated companion's
   // channel material. No key or plaintext is sent to a logging interface.
@@ -40,7 +62,27 @@ void MeshCoreBLEBridge::setup() {
   pairing_pref_ = global_preferences->make_preference<Pairing>(0x4D435052);
   overridden_ = pairing_pref_.load(&selected_) && selected_.valid();
   if (!overridden_) selected_ = yaml_;
-  parent()->set_address(selected_.address);
+  vault_pref_ = global_preferences->make_preference<Vault>(0x4D435630);
+  if (vault_pref_.load(&vault_)) {
+    overridden_ = vault_.slot != 3;
+    selected_ = yaml_;
+    if (overridden_) {
+      uint32_t fields[4]{};
+      selected_ = {};
+      host_ = 0;
+      if (vault_.slot <= 2 && crypt_profile(false, vault_.key, vault_.packet, fields) &&
+          (!fields[3] || valid_host(fields[3]))) {
+        selected_ = {fields[0] | (uint64_t(fields[1]) << 32), fields[2]};
+        if (selected_.valid()) host_ = fields[3];
+      }
+    }
+  }
+  if (valid_host(host_)) {
+    allowed_host_ = {htonl(host_), UINT32_MAX};
+    listener_.set_allow(&allowed_host_, 1);
+  }
+  parent()->set_address(selected_.valid() ? selected_.address : 0);
+  if (!selected_.valid()) parent()->set_enabled(false);
   visible_pref_ = global_preferences->make_preference<uint32_t>(0x4D435653);
   uint32_t visible;
   if (visible_pref_.load(&visible)) radio_.restore_visible(visible);
@@ -52,13 +94,21 @@ void MeshCoreBLEBridge::setup() {
 }
 
 // Apply the pair atomically on restart, before any new BLE session.
-bool MeshCoreBLEBridge::save_pairing(uint64_t address, uint32_t pin, bool restore) {
-  if (in_flight()) return false;
-  Pairing next{address, pin};
-  if (restore) next = {};
-  else if (!next.valid()) return false;
-  if (!pairing_pref_.save(&next)) return false;
-  if ((restore ? yaml_.address : address) != selected_.address) {
+bool MeshCoreBLEBridge::stage_profile(uint64_t address, uint32_t pin, uint32_t ip, bool restore, bool card) {
+  changed_radio_ = (restore ? yaml_.address : address) != selected_.address;
+  pending_ = {};
+  if (restore) return true;
+  if (!Pairing{address, pin}.valid() || (ip && !valid_host(ip))) return false;
+  uint32_t fields[] = {uint32_t(address), uint32_t(address >> 32), pin, ip};
+  pending_.slot = card ? unsigned(vault_.slot != 1) : 2;
+  return crypt_profile(true, pending_.key, pending_.packet, fields);
+}
+
+bool MeshCoreBLEBridge::commit_profile() {
+  if (in_flight() || !vault_pref_.save(&pending_)) return false;
+  Pairing empty{};
+  pairing_pref_.save(&empty);
+  if (changed_radio_) {
     uint32_t unknown = UINT32_MAX;
     visible_pref_.save(&unknown);
   }
@@ -76,7 +126,7 @@ bool MeshCoreBLEBridge::set_bluetooth(bool enabled) {
     esp32_ble::global_ble->disable();
   } else {
     esp32_ble::global_ble->enable();
-    if (!release_.active()) parent()->set_enabled(true);
+    if (selected_.valid() && !release_.active()) parent()->set_enabled(true);
   }
   return true;
 }
@@ -127,7 +177,7 @@ void MeshCoreBLEBridge::takeover(int minutes) {
   parent()->set_enabled(false);
   next_delay_ = initial_delay_;
   retry_delay_ = 0;
-  if (bluetooth_on_ && !release_.active())
+  if (selected_.valid() && bluetooth_on_ && !release_.active())
     parent()->set_enabled(true);
 }
 
@@ -152,7 +202,7 @@ void MeshCoreBLEBridge::loop() {
       takeover(0);
     return;
   }
-  if (!bluetooth_on_ || !esp32_ble::global_ble->is_active()) return;
+  if (!selected_.valid() || !bluetooth_on_ || !esp32_ble::global_ble->is_active()) return;
   if (retry_delay_) {
     if (now - retry_started_ >= retry_delay_) {
       retry_delay_ = 0;
@@ -194,7 +244,7 @@ void MeshCoreBLEBridge::loop() {
     }
     pause_pending_ = false;
   }
-  const bool accept = !local_only_ && network::is_connected();
+  const bool accept = valid_host(host_) && !local_only_ && network::is_connected();
   if (!accept && link_.connected()) close_tcp_();
   if (!accept) listener_.close();
   if (!link_.connected()) {

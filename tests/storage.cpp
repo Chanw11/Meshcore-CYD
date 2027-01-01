@@ -1,6 +1,8 @@
 #include "../components/meshcore_storage/journal.h"
+#include "../components/meshcore_storage/profile_file.h"
 #include <cassert>
 #include <cstdlib>
+#include <string>
 
 using namespace esphome::meshcore_storage;
 
@@ -85,10 +87,19 @@ int main(int argc, char **argv) {
   test_delivery();
   test_search_and_graph();
   const char *file = argv[1];  // Use a new file inside a temporary directory.
+  std::string profile = std::string(file) + ".bin";
+  char bytes[48] = "MC20";
+  assert(write_profile(profile.c_str(), bytes));
+  bytes[47] = 42;
+  assert(write_profile(profile.c_str(), bytes));
   Frame frame{};
   assert(Journal::tail(file, frame) == Result::ABSENT);
   Record row{"d:012345", "Ada", "hello", "2 hops", "Ada", 100, 42, DIRECT | UNREAD};
   assert(row.valid());
+  auto *other = fopen(file, "wx");
+  assert(other && fwrite("test", 1, 4, other) == 4 && !fclose(other));
+  assert(!write_profile(file, bytes));
+  assert(!remove(file));
   assert(matches(row,2) && !matches(row,3) && !matches(row,1));
   Record repeater = row;
   repeater.flags = CONTACT | FAVORITE;

@@ -380,6 +380,12 @@ static void test_pairing() {
   assert(!parse_mac("AA:00-03:B4:5C:6D") && !parse_mac("AA:00:03:B4:5C:6Z"));
   assert(!parse_mac("000000000000") && !parse_mac("FFFFFFFFFFFF"));
   assert(!parse_mac("12345") && !parse_mac(""));
+  uint32_t host = 0;
+  assert(parse_host("192.0.2.11", host) && host == 0xc000020bu);
+  for (const char *bad : {"", "0.0.0.0", "127.0.0.1", "224.0.0.1", "192.168.2.256", "10.1.2",
+                          "10.01.1.1", "10..1.3", "10.1.1.1/24", "1.2.3.4:80", "1.2.3.4."})
+    assert(!parse_host(bad, host));
+  assert(format_host(host) == "192.0.2.11");
   uint32_t value = 99;
   assert(parse_pin("000012", value) && value == 12);
   assert(!parse_pin("123", value) && !parse_pin("1234567", value) && !parse_pin("12345x", value));

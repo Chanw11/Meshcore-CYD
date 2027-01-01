@@ -1,5 +1,7 @@
 # Development handoff · 0.1.0-dev
 
+Alpha.20 introduces optional pairing secrets, encrypted profile mirrors, first-use setup and unified navigation. Hardware acceptance is pending. Start with docs/testing.md. Earlier build measurements below are historical.
+
 Phase 12 software validation and packaging. Physical gates in phases 2–4 and 12 remain open. See [acceptance checklist](docs/testing.md).
 
 - Implemented ESPHome packages, LVGL navigation and keyboard, BLE/TCP transport, takeover, local SD journal and recovery, preference controls, RGB alerts, contacts, messaging, HA sync, dashboard, sampled monitoring and antenna tests.

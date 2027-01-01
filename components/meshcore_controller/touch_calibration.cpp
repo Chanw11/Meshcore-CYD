@@ -76,7 +76,8 @@ void Controller::finish_calibration_() {
     calibration_required_ = false;
     result = saved ? "Touch calibration saved" : "Calibration applied for this session";
   }
-  go_(first_boot && show_guide_ && plausible ? TIPS : HARDWARE);
+  go_(first_boot && plausible && !link_->configured() ? COMPANION :
+      first_boot && show_guide_ && plausible ? TIPS : HARDWARE);
   notice_(result);
 }
 

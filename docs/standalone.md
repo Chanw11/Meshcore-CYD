@@ -2,17 +2,17 @@
 
 ## Upgrade
 
-In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
+In Device Builder, edit only the release line under substitutions and keep your keys, panel and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.19
+  meshcore_cyd_release: v0.1.0-alpha.20
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Existing valid touch calibration carries over. No HA files or updater are required.
 
 ## Quick controls
 
-Drag down from the top status bar by about a quarter of the screen, then lift. Tap **Done** to return. **More → Quick controls** also works. A short tap on the clock still opens network details.
+Drag down from the top status bar by about a quarter of the screen, then lift. Tap **Back** to return or the gear for Settings. A short tap on the clock still opens network details.
 
 | Tile | Effect |
 | --- | --- |
@@ -20,8 +20,8 @@ Drag down from the top status bar by about a quarter of the screen, then lift. T
 | Bluetooth | Off shuts down the CYD Bluetooth stack and companion TCP bridge. Wi-Fi and ESPHome can remain online. Re-enable here or restart. |
 | Phone handoff | On releases the companion until you resume, even across reboots. Connect the phone in the MeshCore app. Disconnect it there before switching handoff off. Keep Bluetooth enabled for the CYD to reconnect. Timed options remain in Settings. |
 | Dark mode | Changes the screen theme. |
-| Quiet hours | Enables or disables the configured schedule. Set times under Display & quiet hours. |
-| Companion | Opens the MAC and PIN editor. See [pairing and recovery](bridge.md#companion-settings). |
+| Quiet hours | Enables or disables the configured schedule. Set times under Notifications. |
+| Companion | Opens the MAC, PIN and HA IP editor. See [pairing and recovery](bridge.md#companion-settings). |
 
 The panel rejects power changes while a radio operation is in flight. Wait for the task to finish and tap again. Leave Wi-Fi enabled during OTA.
 
@@ -51,24 +51,24 @@ The queue holds three waiting messages in RAM. A direct message can have one pen
 - **+ Join** starts with # already entered. Type **1** for **#1**, tap **Next**, check the name, and choose **Join channel**. A search with no match offers to use the search term. The exact case matters. Use 1–30 printable ASCII characters after #, without spaces or additional # characters.
 - A matching channel opens without a write. Otherwise the CYD checks up to 32 slots, skips slot zero and occupied slots, rereads the free slot, writes once and verifies the result. If verification fails, refresh before trying again. The CYD never automatically retries a write. Anyone with the hashtag can derive the same channel key. Use the companion app for private keys.
 - The radio stores the new channel. HA may retain a cached list until its next refresh. Existing SD history is indexed by slot, so a previously used slot may contain older messages.
-- **Wake channel** defaults to on. A saved off setting survives OTA. Change it in **More → Settings → Display & quiet hours**. Eligible incoming messages wake an unlocked screen with a 12-second sender and text preview. **Open** enters the thread and **Dismiss** returns to the prior screen. While editing, only Dismiss appears to protect the draft. Mute and quiet hours suppress waking. Locking the terminal hides preview content.
+- **Wake channel** defaults to on. A saved off setting survives OTA. Change it in **Settings / Notifications**. Eligible incoming messages wake an unlocked screen with a 12-second sender and text preview. **Open** enters the thread and **Dismiss** returns to the prior screen. While editing, only Dismiss appears to protect the draft. Mute and quiet hours suppress waking. Locking the terminal hides preview content.
 
 ## Swipe actions and progress
 
 Swipe a row left by about a quarter of the portrait screen, lift and tap **Settings** or the red action. Tap **X** to close. Dragging vertically scrolls without selecting the row.
 
 - **Chats → Clear** deletes the local message journal after confirmation. A joined channel stays in Channels and future traffic can create a new conversation.
-- **Channels → Leave** removes a hashtag from the companion after confirmation. It affects all clients. It preserves local history under **More → Settings → SD archive → Browse chats by size**. Public and custom key channels cannot be removed this way.
+- **Channels → Leave** removes a hashtag from the companion after confirmation. It affects all clients. It preserves local history under **Settings / Messages & storage / SD archive → Browse chats by size**. Public and custom key channels cannot be removed this way.
 - **Contacts** lists people and nodes. Channels have their own tab. Use **Refresh channels** after changes from another client. The CYD remembers which slots were empty across restarts. HA may have its own cached directory.
 
 The activity line and task label cover searches, page loads, BLE operations, sends, SD actions and optional HA requests. Channel scans show the current slot and the total when available. An HA update can be a general status report. Check the result in HA if the request times out. Avoid repeating an unconfirmed command.
 
-The Quick guide appears automatically after initial calibration. Reopen it from More. In a conversation, Older and Newer move one page at a time. Latest jumps to the newest page. Chat options opens search, mute, pin and export controls. The side arrows scroll within the current page.
+Unconfigured devices open pairing after calibration. Reopen it from Settings / System & help. In a conversation, Older and Newer move one page at a time. Latest jumps to the newest page. Chat options opens search, mute, pin and export controls. The side arrows scroll within the current page.
 
 ## Verify Public and #test
 
 1. Use a radio running Bluetooth Companion firmware. Disconnect the phone and check the BLE link by tapping the status bar. The radio can have only one active BLE client.
-2. With no HA TCP connection, wait for the 15-second grace period and directory sync. **Local** means the CYD can read the queue. With **HA**, the terminal watches messages retrieved by the HA integration. If that client is idle, choose **More → Mesh & radio → Local mode / pause HA** and confirm. **More → Mesh & radio → Resume HA connection** allows it back. The pause also ends on reboot.
+2. With no HA TCP connection, wait for the 15-second grace period and directory sync. **Local** means the CYD can read the queue. With **HA**, the terminal watches messages retrieved by the HA integration. If that client is idle, choose **Settings / Mesh settings → Local mode / pause HA** and confirm. **Settings / Mesh settings → Resume HA connection** allows it back. The pause also ends on reboot.
 3. Open **Channels**. Check the companion is already joined to the desired channels using the correct keys. The terminal reads up to 32 slot names. The fallback label for slot zero is Public. Other unknown slots show a number. Only a confirmed hashtag join writes an empty slot.
 4. Set **Chats** to **All** and have a different radio send a new message on each channel. Channel authors need no contact entry. A conversation appears after a message arrives. Use **Channels → select channel → Write** to start one. The radio must decode the traffic. Other people's private messages, undecryptable packets and traffic already drained by another client are unavailable.
 5. Send to another radio with HA connected, then check the HA TCP connection and verify the receiving radio got only one copy. A valid time must be available from HA or the companion.
@@ -78,7 +78,7 @@ The Quick guide appears automatically after initial calibration. Reopen it from 
 - HA continues to drain the inbox when connected. Local sends use the BLE queue independently of HA Chat, so the browser may not show a copy of a CYD-originated text.
 - Standalone mode consumes the companion queue, including previously pending frames. Leaving the CYD connected can change which messages another client sees. Only the latest eight consumed frames stay in RAM for a returning TCP client. They are served on the client's next queue reads. Older, overwritten or rebooted frames cannot replay. The SD archive is independent of this buffer. A phone connecting directly cannot access that buffer.
 - **Chat options → Import recent HA chat** requires the updated optional adapter and MeshCore Chat. It copies up to eight recent visible messages for that conversation. Independently recorded timestamps, names, statuses or reconnects can produce duplicates. There is no complete database or read-state synchronization.
-- The local four-record cache is temporary without a writable SD card. Large directory bursts may skip contact updates while the worker is busy. Use **Channels → Refresh channels** after the burst. Check **More → Settings → SD archive** for write errors.
+- The local four-record cache is temporary without a writable SD card. Large directory bursts may skip contact updates while the worker is busy. Use **Channels → Refresh channels** after the burst. Check **Settings / Messages & storage / SD archive** for write errors.
 
 ## Find things on the screen
 
@@ -86,8 +86,8 @@ The Quick guide appears automatically after initial calibration. Reopen it from 
 | --- | --- |
 | Find a message | Chats → Search, or conversation → Chat options → Search this conversation. Results match name, sender or text with ASCII case folding. Global results are grouped by journal with newest first inside each. |
 | Narrow the conversation list | Cycle All, Favorites, Direct, Channels, Unread, Pinned and Muted |
-| Browse storage | More → Settings → SD archive → Browse chats by size. Select a chat to export or clear. Clearing permanently removes its local journal after confirmation. |
-| See repeaters and routes | More → Mesh & radio → Refresh repeater list in Local mode, or More → Mesh & radio → Repeaters. New advertisements can populate the directory. Open a profile → View cached route. Hop hashes can be ambiguous. This uses known contacts and passive discovery, without broadcasting a network-wide probe. |
-| Inspect traffic | More → Network activity shows session counters and 12 one-minute buckets. Recent packets holds six entries. |
-| Check signal | More → Signal & stats → RSSI & SNR graphs. Up to 24 samples per page, newest on the right. Sampling needs valid time, a writable SD and RSSI reports. Open Values for numbers. |
-| Configure the companion | In Local mode open More → Mesh & radio → Radio. Rename or select TX power, tap Proposed and confirm. The CYD reads back the setting. Prior values are available during this session. Verify the result before continuing. Other radio settings use phone takeover. |
+| Browse storage | Settings / Messages & storage / SD archive → Browse chats by size. Select a chat to export or clear. Clearing permanently removes its local journal after confirmation. |
+| See repeaters and routes | Settings / Mesh settings → Refresh repeater list in Local mode, or Settings / Mesh settings → Repeaters. New advertisements can populate the directory. Open a profile → View cached route. Hop hashes can be ambiguous. This uses known contacts and passive discovery, without broadcasting a network-wide probe. |
+| Inspect traffic | Settings / Signal & activity / Network activity shows session counters and 12 one-minute buckets. Recent packets holds six entries. |
+| Check signal | Settings / Signal & activity → RSSI & SNR graphs. Up to 24 samples per page, newest on the right. Sampling needs valid time, a writable SD and RSSI reports. Open Values for numbers. |
+| Configure the companion | In Local mode open Settings / Radio & companion. Rename or select TX power, tap Proposed and confirm. The CYD reads back the setting. Prior values are available during this session. Verify the result before continuing. Other radio settings use phone takeover. |

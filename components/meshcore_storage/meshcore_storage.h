@@ -25,6 +25,7 @@ class Storage : public Component {
   void loop() override;
   float get_setup_priority() const override { return setup_priority::LATE; }
 
+  bool save_profile(unsigned slot, const uint8_t *packet, std::function<void(bool)> done);
   bool append(const Record &row);
   bool can_append() const { return requests_ && uxQueueSpacesAvailable(requests_) > 1; }
   bool log_sample(const char *category, const std::string &text, uint32_t ts);
@@ -67,9 +68,10 @@ class Storage : public Component {
   uint16_t reserve_mb() const { return reserve_; }
 
  protected:
-  enum class Op : uint8_t { APPEND, LOAD, READ, FLAGS, EXPORT, CLEAR, REBUILD, UNMOUNT, REMOUNT, LOG, TEST };
+  enum class Op : uint8_t { APPEND, LOAD, READ, FLAGS, EXPORT, CLEAR, REBUILD, UNMOUNT, REMOUNT, LOG, TEST, PROFILE_WRITE };
   struct Request { Record row; uint32_t arg; Op op; bool tracked{}; };
-  struct Reply { Record row; bool live; };
+  struct Reply { Record row; bool live; bool profile{}; };
+  std::function<void(bool)> profile_done_;
   struct Stats {
     bool mounted{};
     uint32_t completed{};

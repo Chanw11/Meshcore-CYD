@@ -1,3 +1,4 @@
+#include "profile_file.h"
 #include "meshcore_storage.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_master.h"
@@ -98,7 +99,12 @@ void Storage::loop() {
     result_ = view_.outcome;
   }
   Reply result;
-  if (xQueueReceive(replies_, &result, 0) && callback_) callback_(result.row, result.live);
+  if (xQueueReceive(replies_, &result, 0)) {
+    if (result.profile) {
+      auto done = std::move(profile_done_);
+      if (done) done(result.live);
+    } else if (callback_) callback_(result.row, result.live);
+  }
 }
 
 bool Storage::append(const Record &row) {
@@ -715,9 +721,29 @@ void Storage::cached_(Request &req) {
   }
 }
 
+bool Storage::save_profile(unsigned slot, const uint8_t *packet, std::function<void(bool)> done) {
+  if (!requests_ || slot > 1 || profile_done_) return false;
+  Request req{};
+  req.op = Op::PROFILE_WRITE;
+  req.arg = slot;
+  memcpy(req.row.text, "MC20", 4);
+  memcpy(req.row.text + 4, packet, 44);
+  if (!xQueueSend(requests_, &req, 0)) return false;
+  profile_done_ = std::move(done);
+  return true;
+}
+
 void Storage::service_(Request &req) {
   auto key = req.row.key;
   switch (req.op) {
+    case Op::PROFILE_WRITE: {
+      Reply result{};
+      result.profile = true;
+      const char *path = req.arg ? "/sd/meshcore/radio1.bin" : "/sd/meshcore/radio0.bin";
+      result.live = writable_() && write_profile(path, req.row.text);
+      xQueueSend(replies_, &result, portMAX_DELAY);
+      break;
+    }
     case Op::TEST:
       test_();
       break;

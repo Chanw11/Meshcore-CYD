@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.20
+
+- Enter the companion MAC, six-digit PIN and HA IPv4 on the touchscreen. No additional ESPHome secrets are required. A blank IP disables the TCP bridge.
+- Save on the CYD with an encrypted copy on a mounted SD card. Existing touchscreen pairs survive OTA.
+- Pull down for the settings gear. Back and Home stay at the bottom. The clock and connection icons remain visible during progress updates. Dark mode uses monochrome controls.
+
+Upgrade in Device Builder by setting `meshcore_cyd_release: v0.1.0-alpha.20` and choosing Install / Wirelessly. Keep your existing Wi-Fi, API and OTA settings. Have your three old values handy for first setup if you used YAML only. Physical verification is pending.
+
 ## 0.1.0-alpha.19
 
 - Pull down from the clock for Wi-Fi, Bluetooth, phone handoff, dark mode, quiet hours and Companion. More > Quick controls opens the same panel.

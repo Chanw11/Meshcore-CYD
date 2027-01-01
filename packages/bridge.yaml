@@ -13,7 +13,7 @@ esp32_ble_tracker:
 
 ble_client:
   - id: meshcore_ble
-    mac_address: !secret companion_mac
+    mac_address: "${meshcore_default_mac}"
     auto_connect: true
     on_passkey_request:
       then:
@@ -24,8 +24,8 @@ ble_client:
 meshcore_ble_bridge:
   id: meshcore_bridge
   ble_client_id: meshcore_ble
-  default_pin: !secret companion_pin
-  allowed_client: !secret ha_ipv4
+  default_pin: "${meshcore_default_pin}"
+  allowed_client: "${meshcore_default_ha}"
   port: 5000
   reconnect_seconds: 3
 

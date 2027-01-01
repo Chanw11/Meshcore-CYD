@@ -1,5 +1,7 @@
 # Validation
 
+Test first boot with only Wi-Fi secrets, calibration, a leading-zero PIN and blank IP. Verify TCP stays closed. Add the HA IPv4 and verify only that host connects. Check SD save, card removal, read-only failure, profile reset and OTA. Test taps on each icon, pull-down, fixed navigation, dark mode and both keyboard layouts on glass.
+
 Check quick controls in both orientations. Tap the clock, pull down from it, and scroll from below the bar. Switch Wi-Fi off and back on without losing BLE. Toggle Bluetooth with Wi-Fi on, then verify the companion and HA TCP recover. Test phone handoff, including restart while released. Verify power recovery with both radios off. Confirm settings and history remain intact. On authorized test radios, verify PIN masking, wrong-input rejection, selection after restart, fallback to YAML and a new pairing challenge. Avoid recording real credentials.
 
 On hardware, check the animated task label during a long search, SD export, BLE scan and delayed radio command. Check busy and failure notices. Swipe rows after scrolling, then cancel both confirmation dialogs. On a designated test companion, leave a disposable hashtag, verify the empty slot independently, restart and check Contacts and Channels. Confirm the SD archive remains accessible. Verify a stale slot or changed key prevents a write.
@@ -36,7 +38,7 @@ In portrait and landscape, open a thread with short replies, multiline text, lon
 
 ## Menu gesture checks
 
-In More and a long conversation, start a drag on a button, reverse direction, and release over a different row. Repeat at both scroll limits and with uneven pressure. Verify that only the list moves. Pause briefly and tap a row once. Test both arrow buttons, keyboard entry and all calibration targets separately.
+In Settings and a long conversation, start a drag on a button, reverse direction, and release over a different row. Repeat at both scroll limits and with uneven pressure. Verify that only the list moves. Pause briefly and tap a row once. Test both arrow buttons, keyboard entry and all calibration targets separately.
 
 ## Handoff and panel checks
 
@@ -44,7 +46,7 @@ Maintain an active TCP connection during a contact sync and a channel send. Chec
 
 ## Portrait UI
 
-Check calibration targets, both bottom corners and keyboard input in portrait and landscape. Check the Quick guide after initial setup and manually from More. Confirm an OTA with the same rotation skips both setup screens. Verify Older, Newer, Latest and Chat options on a long conversation.
+Check calibration targets, both bottom corners and keyboard input in portrait and landscape. Check the Quick guide after initial setup and manually from Settings / System & help. Confirm an OTA with the same rotation skips both setup screens. Verify Older, Newer, Latest and Chat options on a long conversation.
 
 ## Physical acceptance — all pending
 

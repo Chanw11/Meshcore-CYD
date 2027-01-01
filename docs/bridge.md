@@ -5,7 +5,7 @@
 Choose your radio's **MeshCore Bluetooth Companion** firmware variant. The CYD works with the MeshCore BLE companion protocol and does not check the radio model. A device running repeater mode, USB Companion, or another Bluetooth protocol cannot fill the companion role. The firmware expects a PIN-authenticated Nordic UART Service connection with an ATT MTU of at least 179. Physical interoperability remains to be checked on each radio and firmware combination.
 
 
-In `secrets.yaml`, set `companion_mac` to the companion radio BLE address, `companion_pin` to its numeric pairing passkey and `ha_ipv4` to the source IPv4 address the CYD sees from the Home Assistant VM. Reserve both addresses in DHCP. Use a BLE scan to find the address of the companion radio you can pair with. An iPhone peripheral UUID cannot substitute for that address.
+Use the source IPv4 address the CYD sees from your Home Assistant host. Reserve that address in DHCP. Use a BLE scan to find the companion MAC. An iPhone peripheral UUID cannot substitute for that address.
 
 Disconnect the phone from MeshCore before pairing. After the **Companion BLE** entity turns on, choose TCP in MeshCore-HA, specify the CYD address and use port 5000. The **Companion TCP** entity tracks the accepted socket. ESPHome's encrypted API is separate. Configure the port and initial reconnect delay in [bridge.yaml](../packages/bridge.yaml).
 
@@ -13,14 +13,16 @@ Disconnect the phone from MeshCore before pairing. After the **Companion BLE** e
 
 ## Companion settings
 
-Keep the MAC and PIN in Device Builder for the initial configuration and fallback. You can override them on the touchscreen without rebuilding or editing HA.
+Setup opens automatically when unconfigured. Alpha.19 touchscreen pairs are retained. Existing YAML-only credentials need one-time entry unless you explicitly set the optional substitutions below.
 
 1. Disconnect the phone from the intended companion. Finish any active send, channel operation or OTA first.
-2. Open **More → Radio → Companion**. Tap **BLE MAC**, enter the 12 hexadecimal digits with or without colon or dash separators, then tap **Set**. A MAC change requires entering a PIN too.
+2. Pull down and tap **Companion**, or open **Settings / Radio & companion / Companion**. Tap **BLE MAC**, enter 12 hex digits with or without colons and tap **Set**.
 3. Tap **BLE PIN**, enter all six digits including any leading zeros, then tap **Set**. Only the new PIN is editable. The existing PIN is never displayed.
-4. Tap **Save and restart** and confirm the MAC. Reboot briefly disconnects HA. With Bluetooth enabled and phone handoff off, the bridge connects to the selected address. Check the Companion BLE state. Refresh channels and verify the destination before sending.
+4. Enter **Home Assistant IP** and tap **Set**. Clear the field for local use with TCP disabled. Tap **Save and restart** and confirm. With phone handoff off, check for a green antenna and tap the status bar to check TCP.
 
-A saved pair takes precedence over YAML after reboot and OTA. To revert, choose **Restore YAML settings** and confirm the restart. The override is stored in ESPHome preferences on the CYD, outside the SD archive. PIN masking does not encrypt flash. Treat the device as sensitive. Changing settings does not erase existing Bluetooth bonds. The PIN is used when pairing is requested. History, favorites and contacts are shared on the SD card across radios, including channel history indexed by slot.
+A saved profile overrides YAML across OTA. **Reset to YAML defaults** clears this override. Existing BLE bonds and shared SD history remain. Profile files use a device-held key. They cannot configure a different CYD or recover pairing after a flash erase. Protect the physical device and the unencrypted message archive.
+
+Optional Device Builder defaults under substitutions are meshcore_default_mac, meshcore_default_pin and meshcore_default_ha. They can reference the old companion_mac, companion_pin and ha_ipv4 secrets respectively. Keep actual values private.
 
 ## Shared sends
 

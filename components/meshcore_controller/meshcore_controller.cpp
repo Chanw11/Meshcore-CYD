@@ -28,7 +28,9 @@ void Controller::bind(bool display_ok, Archive &sd, Bridge &link, time::RealTime
   lv_obj_clean(root_);
   lv_obj_set_scrollable(root_, false);
   last_input_ = millis();
-  go_(page_);
+  pair_mac_ = link.companion_address();
+  pair_ip_ = link.host();
+  go_(link.configured() ? page_ : COMPANION);
 }
 
 void Controller::on_wire_(const meshcore_ble_bridge::RadioEvent &e) {

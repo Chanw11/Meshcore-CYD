@@ -23,15 +23,26 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
                            esp_ble_gattc_cb_param_t *param) override;
   void gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) override;
 
-  void set_allow(const socket::Ipv4AllowEntry *entries, size_t count) { listener_.set_allow(entries, count); }
+  void set_allow(const socket::Ipv4AllowEntry *entries, size_t count) {
+    // Never install an empty allowlist (ESPHome treats it as unrestricted).
+    if (count != 1 || entries[0].mask != UINT32_MAX) return;
+    listener_.set_allow(entries, 1);
+    const uint32_t ip = ntohl(entries[0].addr);
+    if (valid_host(ip)) host_ = ip;
+  }
+  uint32_t host() const { return host_; }
   void set_port(uint16_t port) { link_.set_port(port); }
   void set_backoff(uint32_t ms) { initial_delay_ = next_delay_ = ms; }
 
-  void set_default_pin(uint32_t pin) { yaml_.pin = pin; }
-  uint32_t passkey() const { return selected_.pin; }
+  void set_default_pin(int pin) { yaml_.pin = pin < 0 ? UINT32_MAX : uint32_t(pin); }
+  uint32_t passkey() const { return selected_.valid() ? selected_.pin : UINT32_MAX; }
   uint64_t companion_address() const { return selected_.address; }
   bool overridden() const { return overridden_; }
-  bool save_pairing(uint64_t address, uint32_t pin, bool restore);
+  bool stage_profile(uint64_t address, uint32_t pin, uint32_t ip, bool restore, bool card);
+  bool commit_profile();
+  bool configured() const { return selected_.valid() && (host_ || vault_.slot < 3); }
+  const uint8_t *packet() const { return pending_.packet; }
+  unsigned slot() const { return pending_.slot; }
   bool bluetooth_on() const { return bluetooth_on_; }
   bool set_bluetooth(bool enabled);
   bool in_flight() const {
@@ -98,7 +109,15 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   bool local_only_{}, was_tcp_{}, ha_contacts_{};
   PhoneRelease release_;
   ESPPreferenceObject manual_release_, visible_pref_, pairing_pref_;
+  struct Vault {
+    uint8_t key[16]{}, packet[44]{};
+    uint32_t slot{3};  // 0/1 alternate SD copies, 2 internal only, 3 YAML defaults
+  } vault_, pending_;
+  ESPPreferenceObject vault_pref_;
   Pairing yaml_, selected_;
+  uint32_t host_{};
+  bool changed_radio_{};
+  socket::Ipv4AllowEntry allowed_host_{};
   bool overridden_{}, bluetooth_on_{true};
   uint32_t initial_delay_{3000}, next_delay_{3000};
   uint32_t retry_started_{0}, retry_delay_{0};
