@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0-alpha.21
+
+- Find nearby companion candidates without erasing your pairing. Disconnect your phone, pull down, choose **Companion / Find companion** and confirm the 12-second scan. This briefly releases an idle radio and interrupts the MeshCore TCP bridge. Verify the MAC, then tap Back to test reconnection without saving.
+- Save up to four companion profiles with individual HA addresses and separate SD chat histories. Forget device keeps chat history, the HA IP and the system Bluetooth bond.
+- Drag quick controls down or up, watch Wi-Fi and Bluetooth buttons show progress, and swipe right to go back. The rounded square returns to Chats.
+- Choose a text size in **Settings / Display & touch**. Home shows all unread messages and Channels shows channel unread counts. Estimated battery appears when the radio provides a recent voltage sample.
+- Reduce redundant screen redraws and reuse the navigation and status bars. Hardware timing and interoperability still need testing.
+
+Set `meshcore_cyd_release: v0.1.0-alpha.21` in Device Builder and choose **Install / Wirelessly**. Keep the rest of your YAML.
+
 ## 0.1.0-alpha.20
 
 - Enter the companion MAC, six-digit PIN and HA IPv4 on the touchscreen. No additional ESPHome secrets are required. A blank IP disables the TCP bridge.

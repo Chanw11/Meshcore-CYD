@@ -1,5 +1,12 @@
 # Validation
 
+## Alpha.21 on-device checks
+
+1. Upgrade a paired alpha.20 CYD. Confirm its channels, contacts, history and allowed HA IP remain. With the phone disconnected, scan, match the known MAC and tap Back without saving. Verify both BLE and TCP reconnect. Test cancellation, no results, a busy radio and a wrong PIN.
+2. Pair a second test radio. Use a distinct test message on the same channel slot of both radios. Check isolation in search, export, unread counts and ordinary chat. Switch back, forget a test profile and re-add it. Confirm the correct archive returns.
+3. Test the status bar from Chats and a scrolled settings page. Back and a horizontal right swipe should restore the caller. Check that vertical scrolling never selects a radio or triggers Back. Drag quick controls part way, reverse, release and repeat quickly. Check both power buttons show busy states and recover from a timeout. Restore Wi-Fi before OTA.
+4. Check footer badges, the rounded-square icon, all text sizes and battery readings with live and missing telemetry. Measure frame latency and minimum free heap during repeated pulls and SD loads on both panel variants.
+
 Test first boot with only Wi-Fi secrets, calibration, a leading-zero PIN and blank IP. Verify TCP stays closed. Add the HA IPv4 and verify only that host connects. Check SD save, card removal, read-only failure, profile reset and OTA. Test taps on each icon, pull-down, fixed navigation, dark mode and both keyboard layouts on glass.
 
 Check quick controls in both orientations. Tap the clock, pull down from it, and scroll from below the bar. Switch Wi-Fi off and back on without losing BLE. Toggle Bluetooth with Wi-Fi on, then verify the companion and HA TCP recover. Test phone handoff, including restart while released. Verify power recovery with both radios off. Confirm settings and history remain intact. On authorized test radios, verify PIN masking, wrong-input rejection, selection after restart, fallback to YAML and a new pairing challenge. Avoid recording real credentials.

@@ -87,6 +87,18 @@ int main(int argc, char **argv) {
   test_delivery();
   test_search_and_graph();
   const char *file = argv[1];  // Use a new file inside a temporary directory.
+  ArchivePaths paths;
+  assert(!strcmp(paths.chats, "/sd/meshcore/unpaired/messages"));
+  paths.select(11, 11);
+  assert(!strcmp(paths.chats, "/sd/meshcore/messages"));
+  paths.select(22, 11);
+  assert(!strcmp(paths.chats, "/sd/meshcore/0000000000000016/messages"));
+  std::string other_radio = paths.chats;
+  paths.select(33, 11);
+  assert(other_radio != paths.chats);
+  paths.select(22, 11);
+  assert(other_radio == paths.chats);
+  assert(strlen(paths.exports) + strlen("/12345678-12345678.jsonl") < 64);
   std::string profile = std::string(file) + ".bin";
   char bytes[48] = "MC20";
   assert(write_profile(profile.c_str(), bytes));

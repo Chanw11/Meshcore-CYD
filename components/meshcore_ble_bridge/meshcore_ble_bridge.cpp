@@ -1,5 +1,6 @@
 // Derived from matthew73210/meshcore-ble-bridge db6bfde. See LICENSE.
 #include "meshcore_ble_bridge.h"
+#include "esphome/components/meshcore_storage/profile_file.h"
 #include "esphome/components/network/util.h"
 #include "esphome/components/esp32_ble/ble.h"
 #include "esphome/core/hal.h"
@@ -35,6 +36,19 @@ static bool crypt_profile(bool seal, uint8_t *key, uint8_t *packet, uint32_t *fi
   return result == PSA_SUCCESS && length == (seal ? 32 : 16);
 }
 
+// Avoid putting a raw BLE address in SD directory names. This identifier
+// separates journals, it does not encrypt the chat archive.
+static uint64_t archive_id(uint64_t address) {
+  uint8_t digest[32];
+  size_t size{};
+  if (!address || psa_crypto_init() != PSA_SUCCESS ||
+      psa_hash_compute(PSA_ALG_SHA_256, reinterpret_cast<const uint8_t *>(&address), sizeof(address),
+                       digest, sizeof(digest), &size) != PSA_SUCCESS || size != sizeof(digest)) return 0;
+  uint64_t id;
+  memcpy(&id, digest, sizeof(id));
+  return id;
+}
+
 void MeshCoreBLEBridge::setup() {
   // Encode only locally authored text with the authenticated companion's
   // channel material. No key or plaintext is sent to a logging interface.
@@ -60,22 +74,40 @@ void MeshCoreBLEBridge::setup() {
   link_.begin(TAG);
   yaml_.address = parent()->get_address();
   pairing_pref_ = global_preferences->make_preference<Pairing>(0x4D435052);
-  overridden_ = pairing_pref_.load(&selected_) && selected_.valid();
-  if (!overridden_) selected_ = yaml_;
   vault_pref_ = global_preferences->make_preference<Vault>(0x4D435630);
-  if (vault_pref_.load(&vault_)) {
-    overridden_ = vault_.slot != 3;
-    selected_ = yaml_;
-    if (overridden_) {
-      uint32_t fields[4]{};
-      selected_ = {};
-      host_ = 0;
-      if (vault_.slot <= 2 && crypt_profile(false, vault_.key, vault_.packet, fields) &&
-          (!fields[3] || valid_host(fields[3]))) {
-        selected_ = {fields[0] | (uint64_t(fields[1]) << 32), fields[2]};
-        if (selected_.valid()) host_ = fields[3];
-      }
+  book_pref_ = global_preferences->make_preference<ProfileBook>(0x4D435631);
+  if (!book_pref_.load(&book_)) {
+    // Import without rewriting legacy preferences until the first confirmed edit.
+    Pairing old{};
+    if (vault_pref_.load(&book_.entries[0])) {
+      if (book_.entries[0].slot != 3) book_.active = 0;
+    } else if (pairing_pref_.load(&old) && old.valid() && seal_(book_.entries[0], old, host_)) {
+      book_.active = 0;
     }
+  }
+  overridden_ = book_.active != 4;
+  selected_ = overridden_ ? Pairing{} : yaml_;
+  if (overridden_) host_ = book_.active == 5 && valid_host(book_.retained_host) ? book_.retained_host : 0;
+  for (unsigned i = 0; i < 4; ++i) {
+    Vault &entry = book_.entries[i];
+    uint32_t fields[4]{};
+    if (entry.slot > 2 || !crypt_profile(false, entry.key, entry.packet, fields) ||
+        (fields[3] && !valid_host(fields[3]))) continue;
+    Pairing pair{fields[0] | (uint64_t(fields[1]) << 32), fields[2]};
+    if (!pair.valid()) continue;
+    addresses_[i] = pair.address;
+    if (book_.active == i) {
+      selected_ = pair;
+      host_ = fields[3];
+    }
+  }
+  const uint64_t id = selected_.valid() ? archive_id(selected_.address) : 0;
+  if (!book_.legacy_id) book_.legacy_id = id;
+  meshcore_storage::archive_paths.select(id, book_.legacy_id);
+  if (selected_.valid() && !id) {
+    // Never put a radio's messages into the unpaired directory.
+    selected_ = {};
+    host_ = 0;
   }
   if (valid_host(host_)) {
     allowed_host_ = {htonl(host_), UINT32_MAX};
@@ -93,26 +125,70 @@ void MeshCoreBLEBridge::setup() {
   initialized_ = true;
 }
 
+unsigned MeshCoreBLEBridge::profile_index_(uint64_t address) const {
+  unsigned vacant = 4;
+  for (unsigned i = 0; i < 4; ++i) {
+    if (address && addresses_[i] == address) return i;
+    if (vacant == 4 && book_.entries[i].slot == 3) vacant = i;
+  }
+  return vacant;
+}
+
+bool MeshCoreBLEBridge::seal_(Vault &entry, Pairing pair, uint32_t ip) {
+  if (!pair.valid() || (ip && !valid_host(ip))) return false;
+  uint32_t fields[] = {uint32_t(pair.address), uint32_t(pair.address >> 32), pair.pin, ip};
+  entry.slot = 2;
+  return crypt_profile(true, entry.key, entry.packet, fields);
+}
+
 // Apply the pair atomically on restart, before any new BLE session.
 bool MeshCoreBLEBridge::stage_profile(uint64_t address, uint32_t pin, uint32_t ip, bool restore, bool card) {
-  changed_radio_ = (restore ? yaml_.address : address) != selected_.address;
   pending_ = {};
+  pending_index_ = restore ? 4 : profile_index_(address);
   if (restore) return true;
-  if (!Pairing{address, pin}.valid() || (ip && !valid_host(ip))) return false;
-  uint32_t fields[] = {uint32_t(address), uint32_t(address >> 32), pin, ip};
-  pending_.slot = card ? unsigned(vault_.slot != 1) : 2;
-  return crypt_profile(true, pending_.key, pending_.packet, fields);
+  if (pending_index_ >= 4 || !seal_(pending_, {address, pin}, ip)) return false;
+  if (card) pending_.slot = unsigned(book_.entries[pending_index_].slot != 1);
+  return true;
 }
 
 bool MeshCoreBLEBridge::commit_profile() {
-  if (in_flight() || !vault_pref_.save(&pending_)) return false;
-  Pairing empty{};
-  pairing_pref_.save(&empty);
-  if (changed_radio_) {
-    uint32_t unknown = UINT32_MAX;
-    visible_pref_.save(&unknown);
+  ProfileBook next = book_;
+  next.active = pending_index_;
+  if (pending_index_ < 4) next.entries[pending_index_] = pending_;
+  else if (book_.active < 4) next.entries[book_.active] = {};
+  return save_book_(next);
+}
+
+bool MeshCoreBLEBridge::select_profile(unsigned index) {
+  if (!profile_address(index)) return false;
+  ProfileBook next = book_;
+  next.active = index;
+  return save_book_(next);
+}
+
+bool MeshCoreBLEBridge::forget_profile() {
+  ProfileBook next = book_;
+  if (book_.active < 4) next.entries[book_.active] = {};
+  else {
+    unsigned index = profile_index_(selected_.address);
+    if (index < 4) next.entries[index] = {};
   }
-  return global_preferences->sync();
+  next.active = 5;
+  next.retained_host = host_;
+  return save_book_(next);
+}
+
+bool MeshCoreBLEBridge::save_book_(const ProfileBook &next) {
+  if (in_flight() || !book_pref_.save(&next) || !global_preferences->sync()) return false;
+  // Clear migrated credentials only after the entire new book is committed.
+  Pairing empty{};
+  Vault blank{};
+  pairing_pref_.save(&empty);
+  vault_pref_.save(&blank);
+  uint32_t unknown = UINT32_MAX;
+  visible_pref_.save(&unknown);
+  global_preferences->sync();
+  return true;
 }
 
 bool MeshCoreBLEBridge::set_bluetooth(bool enabled) {

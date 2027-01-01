@@ -15,10 +15,10 @@
 namespace esphome::meshcore_storage {
 namespace {
 constexpr char ROOT[] = "/sd/meshcore";
-constexpr char CHATS[] = "/sd/meshcore/messages";
-constexpr char PEOPLE[] = "/sd/meshcore/contacts";
-constexpr char EXPORTS[] = "/sd/meshcore/exports";
-constexpr char LOGS[] = "/sd/meshcore/logs";
+const auto &CHATS = archive_paths.chats;
+const auto &PEOPLE = archive_paths.people;
+const auto &EXPORTS = archive_paths.exports;
+const auto &LOGS = archive_paths.logs;
 
 bool is_log(const char *key) {
   return !strcmp(key, "antenna") || !strcmp(key, "statistics") || !strcmp(key, "diagnostics");
@@ -283,7 +283,8 @@ void Storage::run_() {
         sdmmc_card_t *found = nullptr;
         if (esp_vfs_fat_sdspi_mount("/sd", &host, &pins, &cfg, &found) == ESP_OK) {
           card = found;
-          if (directory(ROOT) && directory(CHATS) && directory(PEOPLE) && directory(EXPORTS) && directory(LOGS)) {
+          if (directory(ROOT) && directory(archive_paths.root) && directory(CHATS) &&
+              directory(PEOPLE) && directory(EXPORTS) && directory(LOGS)) {
             state_.mounted = true;
             capacity_();
             recount_();
@@ -722,7 +723,7 @@ void Storage::cached_(Request &req) {
 }
 
 bool Storage::save_profile(unsigned slot, const uint8_t *packet, std::function<void(bool)> done) {
-  if (!requests_ || slot > 1 || profile_done_) return false;
+  if (!requests_ || slot > 7 || profile_done_) return false;
   Request req{};
   req.op = Op::PROFILE_WRITE;
   req.arg = slot;
@@ -739,7 +740,8 @@ void Storage::service_(Request &req) {
     case Op::PROFILE_WRITE: {
       Reply result{};
       result.profile = true;
-      const char *path = req.arg ? "/sd/meshcore/radio1.bin" : "/sd/meshcore/radio0.bin";
+      char path[] = "/sd/meshcore/radio0.bin";
+      path[sizeof(path) - 6] = char('0' + req.arg);
       result.live = writable_() && write_profile(path, req.row.text);
       xQueueSend(replies_, &result, portMAX_DELAY);
       break;

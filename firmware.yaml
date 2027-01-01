@@ -1,5 +1,5 @@
 substitutions:
-  meshcore_cyd_version: "0.1.0-alpha.20"
+  meshcore_cyd_version: "0.1.0-alpha.21"
   meshcore_default_mac: "00:00:00:00:00:00"
   meshcore_default_pin: "-1"
   meshcore_default_ha: "127.0.0.1"

@@ -16,11 +16,15 @@ Disconnect the phone from MeshCore before pairing. After the **Companion BLE** e
 Setup opens automatically when unconfigured. Alpha.19 touchscreen pairs are retained. Existing YAML-only credentials need one-time entry unless you explicitly set the optional substitutions below.
 
 1. Disconnect the phone from the intended companion. Finish any active send, channel operation or OTA first.
-2. Pull down and tap **Companion**, or open **Settings / Radio & companion / Companion**. Tap **BLE MAC**, enter 12 hex digits with or without colons and tap **Set**.
+2. Pull down and tap **Companion**, or open **Settings / Companion & radio / Companion**. Choose **Find companion** and verify the MAC before selecting a result. A MeshCore name or Nordic UART advertisement is only a hint. Alternatively tap **BLE MAC**, enter 12 hex digits with or without colons and tap **Set**.
 3. Tap **BLE PIN**, enter all six digits including any leading zeros, then tap **Set**. Only the new PIN is editable. The existing PIN is never displayed.
 4. Enter **Home Assistant IP** and tap **Set**. Clear the field for local use with TCP disabled. Tap **Save and restart** and confirm. With phone handoff off, check for a green antenna and tap the status bar to check TCP.
 
-A saved profile overrides YAML across OTA. **Reset to YAML defaults** clears this override. Existing BLE bonds and shared SD history remain. Profile files use a device-held key. They cannot configure a different CYD or recover pairing after a flash erase. Protect the physical device and the unencrypted message archive.
+A saved profile overrides YAML across OTA. **Saved devices** switches between four profiles with their own HA IPs. Switching restarts the CYD. **Forget device** drops the current profile while keeping its HA address for the next setup. **Reset active to YAML** removes the active override. Neither removes the system Bluetooth bond or archives.
+
+To test without forgetting, disconnect the phone, turn off handoff and choose **Find companion**. Confirm the temporary disconnect, wait up to 12 seconds and compare the listed MAC. Back cancels a running scan and restores normal operation. Do not save to simply test. The scan lists up to six candidates. If nothing appears, check the radio is advertising and retry. Manual entry remains available.
+
+ Profile files use a device-held key. They cannot configure a different CYD or recover pairing after a flash erase. Protect the physical device and the unencrypted message archive.
 
 Optional Device Builder defaults under substitutions are meshcore_default_mac, meshcore_default_pin and meshcore_default_ha. They can reference the old companion_mac, companion_pin and ha_ipv4 secrets respectively. Keep actual values private.
 
@@ -42,7 +46,7 @@ For repeat detection the bridge holds up to 32 channel keys in RAM during the au
 
 ## Lifecycle
 
-- The CYD uses passive scanning, one BLE slot and keyboard-only passkey authentication. It requests MITM-protected encryption. It waits for authentication, Nordic UART characteristics, a usable MTU and the notification descriptor write before serving TCP. When a bonded reconnect produces no pairing event, a successful MITM-protected read of the notification descriptor after five seconds also verifies the link. ESPHome owns MTU exchange and the descriptor write. The setup deadline after a BLE connect event is 30 seconds.
+- The CYD uses passive scanning outside explicit discovery, one BLE slot and keyboard-only passkey authentication. It requests MITM-protected encryption. It waits for authentication, Nordic UART characteristics, a usable MTU and the notification descriptor write before serving TCP. When a bonded reconnect produces no pairing event, a successful MITM-protected read of the notification descriptor after five seconds also verifies the link. ESPHome owns MTU exchange and the descriptor write. The setup deadline after a BLE connect event is 30 seconds.
 - Supported MeshCore Bluetooth companion builds use [nRF52 BLE UART](https://github.com/meshcore-dev/MeshCore/blob/0ec9083/src/helpers/nrf52/SerialBLEInterface.cpp). Its [frame limit](https://github.com/meshcore-dev/MeshCore/blob/0ec9083/src/helpers/BaseSerialInterface.h) is 176 bytes. MTU must be at least 179 so every permitted command fits one acknowledged GATT write. Each notification maps to one reply. A usable negotiated MTU is accepted even on a non-OK report as discussed in [upstream #5](https://github.com/matthew73210/meshcore-ble-bridge/pull/5).
 - [TCP framing](https://github.com/meshcore-dev/meshcore_py/blob/fb2279f/src/meshcore/tcp_cx.py) is `<` for a command or `>` for a reply, two bytes of little-endian length and the payload. Invalid lengths or direction close the socket. The bridge holds one 179-byte input buffer and uses ESPHome's 1024-byte TCP transmit buffer. A stalled peer or missing GATT write completion causes disconnect. Commands never replay. Lost responses after an interrupted send leave delivery unknown.
 - BLE failures close the client and retry with 3–60 s backoff. TCP loss starts the [standalone handoff](standalone.md). A returning client waits for a local command boundary. Reload the MeshCore integration if it stops retrying.

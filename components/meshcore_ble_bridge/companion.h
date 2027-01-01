@@ -41,6 +41,15 @@ class Companion {
     return true;
   }
   uint32_t visible_channels() const { return visible_; }
+  uint16_t battery_mv(uint32_t now) const {
+    return now - sample_at_ < 600000 ? millivolts_ : 0;
+  }
+  // The protocol reports voltage only. Approximate a single Li-ion cell
+  // using a simple 3.3–4.2 V display scale. Hide implausible readings.
+  int battery_percent(uint32_t now) const {
+    const int mv = battery_mv(now);
+    return mv >= 2500 && mv <= 4400 ? std::clamp((mv - 3300 + 4) / 9, 0, 100) : -1;
+  }
   void restore_visible(uint32_t mask) { visible_ = mask; }
 
   // Require an explicit slot and verify the exact hashtag and key on the
@@ -260,7 +269,16 @@ class Companion {
         case SLOTS: f = {{31, slot_}, 2}; break;
         case CONTACTS: f = {{4}, 1}; break;
         case LIVE:
-          if ((!more_ && now - checked_ < 30000) || !can_receive || !can_receive()) return f;
+          if (!more_ && now - checked_ < 30000) {
+            // Only use a quiet gap after draining the inbox. Shared mode
+            // never enters next() and only observes HA's own requests.
+            if (now - checked_ < 2000 || (battery_checked_ && now - battery_at_ < 120000)) return f;
+            f = {{20}, 1};
+            battery_checked_ = true;
+            battery_at_ = now;
+            break;
+          }
+          if (!can_receive || !can_receive()) return f;
           f = {{10}, 1};
           checked_ = now;
           more_ = false;
@@ -284,6 +302,12 @@ class Companion {
   void receive(const uint8_t *p, size_t n, uint32_t now) {
     if (!n || n > FRAME_LIMIT) return;
     const auto code = p[0];
+    // Battery/storage reply or STATS_TYPE_CORE. Both encode mV as LE16.
+    if ((code == 12 && n >= 3) || (code == 24 && n >= 4 && p[1] == 0)) {
+      const auto *mv = p + (code == 12 ? 1 : 2);
+      millivolts_ = mv[0] | (uint16_t(mv[1]) << 8);
+      sample_at_ = now;
+    }
     if (code == 0x83) more_ = true;
     if (code == 0x82 && n == 9 && awaiting_ && u32_(p + 1) == ack_id_) {
       awaiting_ = false;
@@ -361,6 +385,7 @@ class Companion {
     if (code != 1) {
       switch (pending_) {
         case 22: if (code != 13 || n < 4) return; break;
+        case 20: if (code != 12 && code != 15) return; break;
         case 1: if (code != 5 || n < 58) return; break;
         case 5: if (code != 9 || n < 5) return; break;
         case 31: if (code != 18 || n < 34 || p[1] != slot_) return; break;
@@ -616,6 +641,9 @@ class Companion {
   uint8_t head_{}, count_{}, slot_{}, slots_{}, pending_{};
   Phase phase_{QUERY};
   bool more_{true}, awaiting_{};
+  bool battery_checked_{};
+  uint16_t millivolts_{};
+  uint32_t sample_at_{}, battery_at_{};
   uint32_t issued_{}, last_reply_{}, checked_{}, time_{}, time_at_{}, ack_id_{}, ack_start_{}, ack_limit_{};
   RadioEvent sent_, ack_;
   std::string channels_[MAX_SLOTS], self_, rename_;

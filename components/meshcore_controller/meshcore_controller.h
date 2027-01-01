@@ -3,6 +3,7 @@
 
 #include "calibration_math.h"
 #include "tap_guard.h"
+#include "navigation.h"
 #include "esphome/components/api/custom_api_device.h"
 #include "esphome/components/lvgl/lvgl_esphome.h"
 #include "esphome/components/meshcore_ble_bridge/meshcore_ble_bridge.h"
@@ -27,36 +28,6 @@ using Toggles = std::array<switch_::Switch *, 12>;
 using Str = std::string;
 enum Setting { BRIGHT, TIMEOUT_S, LED_LEVEL, NIGHT, MINIMUM, MAXIMUM, START_HOUR, END_HOUR, SPEED };
 enum Toggle { SCREEN, AUTO_LIGHT, LED, PERSIST, LINK_ALERT, ERRORS, WAKE_DM, WAKE_MENTION, QUIET, WAKE_CH, DARK_MODE, INVERT_PANEL };
-enum Page {
-  CHATS,
-  CONTACTS,
-  MESH,
-  STATS,
-  SETTINGS,
-  THREAD,
-  DETAIL,
-  PROFILE,
-  OPTIONS,
-  QUICK,
-  COMPOSE,
-  NETWORK,
-  CARD,
-  DISPLAY,
-  LIGHTS,
-  PHONE,
-  CONFIRM,
-  ANTENNA,
-  PACKETS,
-  LOCKED,
-  RADIO,
-  EDIT_REPLY,
-  LOG_STATS,
-  LOG_TESTS,
-  HARDWARE,
-  SEARCH_EDIT, RESULTS, ARCHIVE_LIST, GRAPH, ACTIVITY, RENAME_EDIT, ROUTE, POWER_EDIT,
-  CHANNELS, SYSTEM_MENU, DATA_MENU, TIPS, COMPANION, MAC_EDIT, PIN_EDIT, IP_EDIT, CALIBRATE
-};
-
 class Controller final : public Component, public api::CustomAPIDevice {
  public:
   void touch_sample(int raw_x, int raw_y) {
@@ -119,13 +90,27 @@ class Controller final : public Component, public api::CustomAPIDevice {
   ESPPreferenceObject calibration_pref_;
   TapGuard tap_;
   int revealed_{-1};
-  bool from_swipe_{};
   void swipe_(int x, int y);
-  uint32_t progress_at_{}, wait_at_{}, channel_mask_{UINT32_MAX};
+  uint32_t light_at_{}, progress_at_{}, wait_at_{}, channel_mask_{UINT32_MAX};
   Str waiting_;
   lv_obj_t *indicator_{};
   lv_obj_t *controls_{}, *control_title_{}, *captions_[6]{};
-  uint32_t opened_at_{}, controls_at_{};
+  uint32_t opened_at_{}, controls_at_{}, power_at_[2]{};
+  bool power_started_[2]{}, power_target_[2]{}, dragging_panel_{}, closing_panel_{};
+  int panel_from_{}, panel_y_{}, drag_base_{};
+  void panel_gesture_(uint32_t now);
+  void update_power_(uint32_t now);
+  void back_page_();
+  Navigation history_;
+  bool going_back_{};
+  int restore_scroll_{-1}, row_height_{};
+  uint32_t load_at_{};
+  ESPPreferenceObject font_pref_;
+  uint8_t font_size_{1};
+  lv_obj_t *badges_[2]{}, *battery_label_{};
+  void update_badges_();
+  unsigned scan_count_{}, profile_index_{};
+  bool scan_running_{};
   void open_controls_();
   void close_controls_();
   void update_controls_(uint32_t now);
@@ -150,12 +135,14 @@ class Controller final : public Component, public api::CustomAPIDevice {
   float level_{};
   uint32_t heartbeat_{}, tick_{}, logged_{}, slow_{}, last_input_{}, notice_at_{}, started_{}, last_op_{};
   bool mounted_{}, asleep_{}, testing_{}, loading_{}, reload_{}, changed_{}, pending_{}, paint_{};
-  int battery_{-1}, rssi_{}, offset_{}, filter_{}, count_{}, action_{}, confirm_{}, selected_{};
+  int battery_{-1}, rssi_{}, offset_{}, filter_{}, count_{}, action_{}, confirm_{};
   float snr_{-100};
   Signal signal_;
   MirrorWindow mirrors_;
   Activity activity_;
   bool drawn_dark_{true};
+  Page drawn_tab_{CHATS};
+  uint32_t fixed_children_{};
   bool channel_search_{};
   Str channel_query_, join_name_;
   bool joining_{};
@@ -169,13 +156,13 @@ class Controller final : public Component, public api::CustomAPIDevice {
   int height_() const { return screen_height(calibration_.rotation); }
   Str query_, rename_, prior_name_;
   Page search_from_{CHATS}, detail_from_{THREAD};
-  int result_page_{}, power_choice_{}, previous_power_{-128};
+  int power_choice_{}, previous_power_{-128};
   void on_wire_(const meshcore_ble_bridge::RadioEvent &event);
   void chart_(const int *values, int count, int low, int high, uint32_t color);
   Str test_channel_, node_, info_, status_, draft_, draft_key_, packet_[6];
   std::vector<const char *> replies_;
   Record rows_[4]{}, sending_{}, chat_{}, detail_{};
-  Page page_{CHATS}, back_{CHATS};
+  Page page_{CHATS};
   lv_obj_t *root_{}, *bar_{}, *list_{}, *editor_{}, *counter_{}, *shield_{};
   void go_(Page page, int offset = 0);
   void refresh_();

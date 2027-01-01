@@ -1,7 +1,7 @@
 """Local companion radio transport derived from matthew73210/meshcore-ble-bridge (MIT)."""
 
 import esphome.codegen as cg
-from esphome.components import ble_client, socket
+from esphome.components import ble_client, esp32_ble_tracker, socket
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_PORT
 
@@ -32,6 +32,7 @@ CONFIG_SCHEMA = cv.All(
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
+    .extend(esp32_ble_tracker.ESP_BLE_DEVICE_SCHEMA)
     .extend(ble_client.BLE_CLIENT_SCHEMA),
     socket.consume_sockets(1, DOMAIN, socket.SocketType.TCP_LISTEN),
     socket.consume_sockets(1, DOMAIN),
@@ -46,4 +47,7 @@ async def to_code(config):
     cg.add(var.set_port(config[CONF_PORT]))
     cg.add(var.set_backoff(config["reconnect_seconds"] * 1000))
     await ble_client.register_ble_node(var, config)
+    await esp32_ble_tracker.register_ble_device(
+        cg.RawExpression("&meshcore_ble_bridge::discovery"), config
+    )
     await cg.register_component(var, config)

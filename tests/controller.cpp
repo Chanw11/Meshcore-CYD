@@ -2,6 +2,7 @@
 #include "../components/meshcore_controller/policy.h"
 #include "../components/meshcore_controller/tap_guard.h"
 #include <cassert>
+#include "../components/meshcore_controller/navigation.h"
 #include "../components/meshcore_controller/display_text.h"
 using namespace esphome::meshcore_controller;
 
@@ -16,8 +17,19 @@ static void test_menu_gestures() {
 
   guard.sample(80, 10, 100);
   guard.sample(90, 92, 180);
+  assert(guard.pull_distance() == 82);
   release(210);
   assert(guard.take_pull() && !guard.take_pull() && !click());
+  TapGuard right;
+  right.sample(20, 80, 0);
+  right.sample(103, 83, 85);
+  right.lift(100);
+  assert(!right.pressed(170) && right.take_back() && !right.take_back());
+  assert(!right.take(0, 0, 239, 319));
+  right.sample(20, 80, 500);
+  right.sample(90, 115, 600);
+  right.lift(630);
+  assert(!right.pressed(720) && !right.take_back());
   guard.sample(80, 35, 500);
   guard.sample(80, 115, 580);
   release(630);
@@ -99,6 +111,22 @@ static void test_menu_gestures() {
 }
 
 int main() {
+  Navigation nav;
+  nav.visit({CHATS, 4, 1, 70}, NETWORK);
+  auto last = nav.back();
+  assert(last.page == CHATS && last.filter == 1 && last.offset == 4 && last.scroll == 70);
+  nav.visit({CHANNELS, 0, 0, 12}, THREAD);
+  nav.visit({THREAD, 0, 0, 70}, SETTINGS);
+  nav.visit({SETTINGS, 0, 0, 37}, NETWORK);
+  assert(nav.back().page == SETTINGS);
+  nav.changed_chat();
+  assert(nav.back().page == CHANNELS);
+  nav.visit({COMPANION, 0, 0, 0}, CONFIRM);
+  nav.visit({CONFIRM, 0, 0, 0}, DISCOVER);
+  assert(nav.back().page == COMPANION);
+  for (int i = 0; i < 20; ++i) nav.visit({SETTINGS, i, 0, 0}, RADIO);
+  for (int i = 19; i >= 8; --i) assert(nav.back().offset == i);
+  assert(nav.back().page == CHATS);
   assert(preview_allowed(false, false, false));
   assert(!preview_allowed(true, false, false) && !preview_allowed(false, true, false));
   assert(!preview_allowed(false, false, true));

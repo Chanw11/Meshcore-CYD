@@ -1,4 +1,6 @@
 #include "esp_heap_caps.h"
+#include "esphome/components/esp32_ble/ble.h"
+#include "esphome/components/meshcore_ble_bridge/discovery.h"
 #include "esphome/components/network/util.h"
 #include "esphome/components/wifi/wifi_component.h"
 #include "esphome/core/application.h"
@@ -11,7 +13,7 @@ using std::to_string;
 
 namespace {
 // Original 8x10 monochrome glyphs, in display_text() order.
-const lv_font_t *chat_font(bool small) {
+const lv_font_t *chat_font(bool small, unsigned size = 1) {
   static const uint8_t pixels[][10] = {
       {60, 66, 129, 165, 129, 165, 153, 129, 66, 60},  // smile
       {60, 66, 129, 219, 129, 189, 189, 153, 66, 60},  // laugh
@@ -52,7 +54,8 @@ const lv_font_t *chat_font(bool small) {
   }();
   static const auto regular = [] { auto f = lv_font_montserrat_14; f.fallback = &icons; return f; }();
   static const auto compact = [] { auto f = lv_font_montserrat_12; f.fallback = &icons; return f; }();
-  return small ? &compact : &regular;
+  static const auto large = [] { auto f = lv_font_montserrat_16; f.fallback = &icons; return f; }();
+  return small || !size ? &compact : size == 2 ? &large : &regular;
 }
 
 constexpr uint32_t TILE = 0x15191F, GREEN = 0x00594B, RED = 0x792B32;
@@ -69,7 +72,7 @@ enum Action {
   FLOOD,
   TRACE,
   TELEMETRY,
-  DISCOVER,
+  DISCOVER_PATH,
   STATUS,
   READ_ALL,
   UPDATE,
@@ -104,7 +107,8 @@ enum Action {
   REPLY = 150,
   TAKE = 170,
   PANEL_OPEN = 180, PANEL_SETTINGS, PANEL_DONE, WIFI_POWER, BLE_POWER, HANDOFF, PANEL_DARK, PANEL_QUIET, PANEL_RADIO,
-  PAIR_SAVE, PAIR_RESET
+  PAIR_SAVE, PAIR_RESET, TEXT_SIZE, START_SCAN, STOP_SCAN, FORGET, USE_PROFILE,
+  PICK_PROFILE = 200, PICK_SCAN = 210
 };
 constexpr int NAV = 50, SWITCH = 110, NUMBER = 130;
 static_assert(HIDE_ACTIONS < SWITCH && RESTORE_POWER < NAV && NAV + CALIBRATE < ITEM);
@@ -126,14 +130,34 @@ bool paged(Page p) { return p == CHATS || p == CONTACTS || p == THREAD || p == L
                                p == CHANNELS || p == RESULTS || p == ARCHIVE_LIST || p == GRAPH; }
 }  // namespace
 
+void Controller::back_page_() {
+  if (page_ == COMPOSE && editor_) draft_ = lv_textarea_get_text(editor_);
+  if (page_ == SEARCH_EDIT || page_ == RESULTS) joining_ = false;
+  going_back_ = true;
+  const Visit previous = history_.back();
+  restore_scroll_ = previous.scroll;
+  filter_ = previous.filter;
+  go_(previous.page, previous.offset);
+  going_back_ = false;
+}
+
 void Controller::go_(Page page, int offset) {
   if (page_ != page) {
-    if ((page_ == COMPANION || pairing_editor_() || page_ == CONFIRM) &&
-        page != COMPANION && page != MAC_EDIT && page != PIN_EDIT && page != IP_EDIT && page != CONFIRM) {
+    if (page_ == DISCOVER) meshcore_ble_bridge::discovery.stop();
+    if (!going_back_) {
+      history_.visit({page_, offset_, filter_, list_ ? int(lv_obj_get_scroll_y(list_)) : 0}, page);
+      restore_scroll_ = -1;
+    }
+    if (page == COMPANION && !pair_mac_ && page_ != MAC_EDIT) {
+      pair_mac_ = link_->companion_address();
+      pair_ip_ = link_->host();
+    }
+    if ((page_ == COMPANION || page_ == DISCOVER || page_ == PROFILES || pairing_editor_() || page_ == CONFIRM) &&
+        page != DISCOVER && page != PROFILES && page != COMPANION && page != MAC_EDIT && page != PIN_EDIT && page != IP_EDIT && page != CONFIRM) {
       pair_mac_ = pair_pin_ = 0;
       pin_changed_ = false;
     }
-    filter_ = 0;
+    if (!going_back_) filter_ = 0;
     list_ = nullptr;
   }
   page_ = page;
@@ -149,6 +173,7 @@ void Controller::refresh_() {
   reload_ = loading_;
   if (loading_ || !paged(page_)) return;
   count_ = 0;
+  load_at_ = millis();
   const char *key = page_ == THREAD      ? chat_.key
                     : page_ == CONTACTS  ? "contacts"
                     : page_ == LOG_STATS ? "statistics"
@@ -192,8 +217,10 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
   lv_obj_set_scrollable(b, false);
   auto *l = lv_label_create(b);
   lv_obj_set_style_text_color(l, lv_color_hex(ink), 0);
-  lv_obj_set_style_text_font(l, chat_font(w < 100 && label.size() >= 5), 0);
-  lv_label_set_text(l, display_text(label).c_str());
+  const auto *font = chat_font(w < 100 && label.size() >= 5, parent == list_ ? font_size_ : 1);
+  lv_obj_set_style_text_font(l, font, 0);
+  const auto visible = display_text(label);
+  lv_label_set_text(l, visible.c_str());
   lv_obj_set_width(l, w - (w < 100 ? 4 : 10));
   lv_obj_set_style_text_align(l, parent != list_ && w < 200 ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
   lv_obj_set_style_text_line_space(l, 1, 0);
@@ -201,11 +228,12 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(l, h > 40 ? 36 : 18);
   } else {
-    lv_obj_update_layout(l);
-    h = std::max(38, int(lv_obj_get_height(l)) + 12);
+    lv_point_t measured{};
+    lv_text_get_size(&measured, visible.c_str(), font, 0, 1, w - (w < 100 ? 4 : 10), LV_TEXT_FLAG_NONE);
+    h = std::max(38, int(measured.y) + 12);
     lv_obj_set_height(b, h);
-    lv_obj_update_layout(b);
   }
+  row_height_ = h;
   lv_obj_center(l);
   if (action == NAV + NETWORK && parent == root_) bar_ = l;
   if (!action) {
@@ -218,6 +246,7 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
       [](lv_event_t *e) {
         auto *self = static_cast<Controller *>(lv_event_get_user_data(e));
         auto *button = lv_event_get_target_obj(e);
+        if (self->bar_ && !self->list_ && !self->controls_) return;
         if (self->list_) {
           lv_area_t area;
           lv_obj_get_coords(button, &area);
@@ -254,7 +283,7 @@ void Controller::conversation_row_(const Record &r, int action) {
     lv_obj_set_pos(l, x, y);
     lv_obj_set_size(l, width, 18);
     lv_obj_set_clickable(l, false);
-    lv_obj_set_style_text_font(l, chat_font(small), 0);
+    lv_obj_set_style_text_font(l, chat_font(small, font_size_), 0);
     lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     for (auto &ch : text) if (ch == '\n' || ch == '\r') ch = ' ';
@@ -283,8 +312,6 @@ void Controller::swipe_(int x, int y) {
   if (local < 0 || local % 58 >= 54 || local / 58 >= count_) return;
   revealed_ = local / 58;
   chat_ = rows_[revealed_];
-  result_page_ = offset_;
-  back_ = page_;
   paint_ = true;
 }
 
@@ -346,10 +373,10 @@ void Controller::message_bubble_(const Record &record, int action) {
 
   // Size short replies to their text, retaining the existing touch target height.
   lv_point_t size{};
-  lv_text_get_size(&size, display_text(record.text).c_str(), chat_font(false), 0, 1, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_text_get_size(&size, display_text(record.text).c_str(), chat_font(false, font_size_), 0, 1, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
   const int width = std::clamp(int(size.x) + 18, 56, max_width);
   button_(list_, outgoing ? edge - width : 4, y_, width, 0, record.text, action, outgoing ? GREEN : TILE);
-  y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 3;
+  y_ += row_height_ + 3;
   if (outgoing) {
     const Str meta = record.meta;
     const Str state = meta.substr(0, meta.find(' '));
@@ -366,7 +393,7 @@ void Controller::message_bubble_(const Record &record, int action) {
 
 void Controller::row_(const Str &s, int action, uint32_t color) {
   button_(list_, 3, y_, width_() - 50, 0, s, action, color);
-  y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 5;
+  y_ += row_height_ + 5;
 }
 
 void Controller::chart_(const int *values, int count, int low, int high, uint32_t color) {
@@ -389,6 +416,8 @@ void Controller::chart_(const int *values, int count, int low, int high, uint32_
 void Controller::open_controls_() {
   if (!bar_ || controls_ || preview_ || asleep_ || saving_profile_) return;
   const int w = width_(), h = height_();
+  panel_from_ = panel_y_ = -h;
+  closing_panel_ = false;
   opened_at_ = millis();
   controls_at_ = opened_at_ - 300;
   status_.clear();
@@ -430,13 +459,66 @@ void Controller::open_controls_() {
 void Controller::close_controls_() {
   if (controls_) lv_obj_delete(controls_);
   controls_ = nullptr;
+  dragging_panel_ = closing_panel_ = false;
+}
+
+void Controller::panel_gesture_(uint32_t now) {
+  const bool pull = tap_.take_pull();
+  if (!bar_ || preview_ || asleep_ || saving_profile_) return;
+  if (!controls_ && (tap_.pull_distance() >= 10 || pull)) {
+    open_controls_();
+    drag_base_ = -height_();
+    dragging_panel_ = tap_.active();
+  } else if (controls_ && !dragging_panel_ && tap_.active() && tap_.vertical() < -12) {
+    drag_base_ = panel_y_;
+    dragging_panel_ = true;
+  }
+  if (!controls_ || !dragging_panel_) return;
+  panel_y_ = std::clamp(drag_base_ + tap_.vertical(), -height_(), 0);
+  lv_obj_set_y(controls_, panel_y_);
+  if (tap_.active()) return;
+  dragging_panel_ = false;
+  closing_panel_ = drag_base_ == -height_() ? !pull && panel_y_ < -height_() / 2 : panel_y_ <= -48;
+  panel_from_ = panel_y_;
+  opened_at_ = now;
+}
+
+void Controller::update_power_(uint32_t now) {
+  for (unsigned i = 0; i < 2; ++i) {
+    if (!power_at_[i]) continue;
+    const uint32_t elapsed = now - power_at_[i];
+    const bool enable = power_target_[i];
+    auto *wifi = wifi::global_wifi_component;
+    if (!power_started_[i]) {
+      if (elapsed < 100) continue;  // Give LVGL a frame to acknowledge the tap.
+      power_started_[i] = true;
+      if ((!enable && link_->in_flight()) || (i && !link_->set_bluetooth(enable))) {
+        power_at_[i] = 0;
+        notice_("Radio busy - retry");
+      } else if (!i) {
+        if (enable) wifi->enable();
+        else wifi->disable();
+      }
+      continue;
+    }
+    const bool done = i ? esp32_ble::global_ble->is_active() == enable :
+                         enable ? wifi->is_connected() : wifi->is_disabled();
+    if (elapsed >= 430 && (done || elapsed > 15000)) {
+      power_at_[i] = 0;
+      controls_at_ = now - 300;
+      notice_(!done ? "Still waiting / check link" : i ? (enable ? "Bluetooth on" : "Bluetooth off") :
+              (enable ? "Wi-Fi connected" : "Wi-Fi off / HA offline"));
+    }
+  }
 }
 
 void Controller::update_controls_(uint32_t now) {
-  const uint32_t elapsed = now - opened_at_;
-  if (lv_obj_get_y(controls_) != 0 || elapsed <= 240) {
-    const int remaining = 220 - int(std::min<uint32_t>(elapsed, 220));
-    lv_obj_set_y(controls_, -height_() * remaining * remaining / (220 * 220));
+  if (!dragging_panel_) {
+    const int end = closing_panel_ ? -height_() : 0;
+    const int left = 165 - int(std::min<uint32_t>(now - opened_at_, 165));
+    const int y = end + (panel_from_ - end) * left * left / (165 * 165);
+    if (panel_y_ != y) lv_obj_set_y(controls_, panel_y_ = y);
+    if (!left && closing_panel_) return close_controls_();
   }
   if (now - controls_at_ < 240) return;
   controls_at_ = now;
@@ -445,6 +527,12 @@ void Controller::update_controls_(uint32_t now) {
   const int phone = link_->remaining_seconds();
   auto tile = [&](int i, bool active, const Str &text) {
     auto *sub = captions_[i];
+    if (i < 2 && power_at_[i]) {
+      Str pending = Str(power_target_[i] ? "Starting" : "Stopping") + Str(1 + now / 240 % 3, '.');
+      if (pending != lv_label_get_text(sub)) lv_label_set_text(sub, pending.c_str());
+      lv_obj_set_style_bg_color(lv_obj_get_parent(sub), lv_color_hex(0x555555), 0);
+      return;
+    }
     if (text == lv_label_get_text(sub)) return;
     lv_label_set_text(sub, text.c_str());
     lv_obj_set_style_bg_color(lv_obj_get_parent(sub), lv_color_hex(on(DARK_MODE) ? (active ? 0x404040 : 0) : (active ? GREEN : 0x203142)), 0);
@@ -478,19 +566,14 @@ void Controller::control_action_(int a) {
     return;
   }
   controls_at_ = millis() - 300;
-  auto *wifi = wifi::global_wifi_component;
-  if (a == WIFI_POWER) {
-    if (wifi->is_disabled()) {
-      wifi->enable();
-      notice_("Connecting Wi-Fi...");
-    } else {
-      if (link_->in_flight()) return notice_("Radio busy - retry");
-      wifi->disable();
-      notice_("Wi-Fi off / HA offline");
-    }
-  } else if (a == BLE_POWER) {
-    if (!link_->set_bluetooth(!link_->bluetooth_on())) return notice_("Radio busy - retry");
-    notice_(link_->bluetooth_on() ? "Starting Bluetooth..." : "Bluetooth off");
+  if (a == WIFI_POWER || a == BLE_POWER) {
+    const int i = a == BLE_POWER;
+    if (power_at_[i]) return;
+    if (meshcore_ble_bridge::discovery.active()) return notice_("Finish scan first");
+    power_target_[i] = i ? !link_->bluetooth_on() : wifi::global_wifi_component->is_disabled();
+    power_started_[i] = false;
+    power_at_[i] = millis();
+    update_controls_(power_at_[i]);
   } else if (a == HANDOFF) {
     if (link_->in_flight()) return notice_("Radio busy - retry");
     const bool resume = link_->remaining_seconds() != 0;
@@ -508,11 +591,53 @@ void Controller::control_action_(int a) {
 void Controller::footer_(lv_obj_t *parent) {
   const int w = width_();
   const int edges[] = {0, w / 5, w / 2, w - w / 5, w};
-  const char *tabs[] = {"Back", "Channels", "Contacts", "Home"};
+  const char *tabs[] = {"Back", "Channels", "Contacts", ""};
   const int actions[] = {parent == controls_ ? PANEL_DONE : BACK, NAV + CHANNELS, NAV + CONTACTS, NAV + CHATS};
-  for (int i = 0; i < 4; ++i)
+  for (int i = 0; i < 4; ++i) {
+    const bool current = i && actions[i] == NAV + page_;
     button_(parent, edges[i], height_() - 38, edges[i + 1] - edges[i] - 2, 38, tabs[i],
-            actions[i], i && actions[i] == NAV + page_ ? GREEN : TILE);
+            actions[i], current ? GREEN : TILE);
+    auto *key = lv_obj_get_child(parent, -1);
+    auto *label = lv_obj_get_child(key, 0);
+    lv_obj_set_style_text_font(label, chat_font(true), 0);
+    if (i == 3) {
+      auto *home = lv_obj_create(key);
+      lv_obj_remove_style_all(home);
+      lv_obj_set_size(home, 19, 19);
+      lv_obj_center(home);
+      lv_obj_set_style_radius(home, 6, 0);
+      lv_obj_set_style_border_width(home, 3, 0);
+      lv_obj_set_style_border_color(home, lv_obj_get_style_text_color(label, LV_PART_MAIN), 0);
+      lv_obj_set_clickable(home, false);
+    }
+    if (parent == root_ && (i == 1 || i == 3)) {
+      auto *badge = badges_[i == 1 ? 1 : 0] = lv_label_create(key);
+      lv_obj_set_clickable(badge, false);
+      lv_obj_set_style_text_font(badge, chat_font(true), 0);
+      lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+      lv_obj_set_style_bg_color(badge, lv_obj_get_style_text_color(label, LV_PART_MAIN), 0);
+      lv_obj_set_style_text_color(badge, lv_obj_get_style_bg_color(key, LV_PART_MAIN), 0);
+      lv_obj_set_style_pad_hor(badge, 3, 0);
+      lv_obj_set_style_radius(badge, 6, 0);
+      lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, -1, 0);
+    }
+  }
+  if (parent == root_) update_badges_();
+}
+
+void Controller::update_badges_() {
+  for (unsigned i = 0; i < 2; ++i) {
+    auto *badge = badges_[i];
+    if (!badge) continue;
+    auto n = sd_->unread_channel() + (i ? 0 : sd_->unread_direct());
+    const Str value = n > 99 ? "99+" : to_string(n);
+    if (value == lv_label_get_text(badge)) continue;
+    lv_label_set_text(badge, value.c_str());
+    lv_obj_set_hidden(badge, !n);
+    auto *key = lv_obj_get_parent(badge);
+    auto *content = lv_obj_get_child(key, i ? 0 : 1);
+    lv_obj_align(content, LV_ALIGN_CENTER, 0, n ? 6 : 0);
+  }
 }
 
 // Draw in one non-interactive layer so every icon shares the status tap target.
@@ -565,6 +690,11 @@ static void draw_status(lv_event_t *event) {
 }
 
 void Controller::header_() {
+  update_badges_();
+  const int percent = link_->battery_percent();
+  const Str battery = !link_->ble_ready() ? "" : percent >= 0 ? "~" + to_string(percent) + "%" :
+                      battery_ >= 0 && fresh_() ? to_string(battery_) + "%" : "";
+  if (battery != lv_label_get_text(battery_label_)) lv_label_set_text(battery_label_, battery.c_str());
   auto t = clock_->now();
   Str clock = t.is_valid() ? t.strftime("%I:%M %p") : "--:--";
   if (clock != lv_label_get_text(bar_)) lv_label_set_text(bar_, clock.c_str());
@@ -582,6 +712,19 @@ void Controller::header_() {
   // Progress is tied to live state. The moving line indicates activity,
   // never a fabricated completion percentage.
   Str busy = saving_profile_ ? "Saving to SD" : link_->progress();
+  auto &scan = meshcore_ble_bridge::discovery;
+  if (page_ == DISCOVER) {
+    if (scan_running_ != scan.active() || scan_count_ != scan.count()) {
+      scan_running_ = scan.active();
+      scan_count_ = scan.count();
+      paint_ = true;
+      if (!scan_running_) {
+        notice_at_ = millis();
+        status_ = text = "Scan finished / " + to_string(scan_count_) + " found";
+      }
+    }
+    if (scan.active()) busy = "Scanning " + to_string(scan.seconds()) + "s";
+  }
   if (busy.empty() && sd_->progress()) busy = sd_->progress();
   if (busy.empty()) busy = waiting_;
   if (busy.empty() && loading_ && paged(page_))
@@ -607,11 +750,28 @@ void Controller::header_() {
 void Controller::draw_() {
   const int w = width_(), h = height_();
   int scroll = list_ && (!paged(page_) || page_ == CHATS || page_ == CHANNELS) ? lv_obj_get_scroll_y(list_) : 0;
-  lv_obj_clean(root_);
-  drawn_dark_ = on(DARK_MODE);
-  lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(root_, lv_color_hex(drawn_dark_ ? 0 : 0xE7EDF2), 0);
-  list_ = bar_ = editor_ = counter_ = readout_ = indicator_ = nullptr;
+  if (restore_scroll_ >= 0 && !loading_) scroll = restore_scroll_;
+  const bool returning = restore_scroll_ >= 0 && !loading_;
+  if (returning) restore_scroll_ = -1;
+  const bool normal = page_ != HARDWARE && page_ != CALIBRATE && page_ != TIPS && page_ != LOCKED &&
+                      !pairing_editor_() && page_ != COMPOSE && page_ != EDIT_REPLY &&
+                      page_ != SEARCH_EDIT && page_ != RENAME_EDIT;
+  const Page tab = page_ == CHATS || page_ == CHANNELS || page_ == CONTACTS ? page_ : SETTINGS;
+  const bool reuse = normal && bar_ && drawn_dark_ == on(DARK_MODE) && tab == drawn_tab_;
+  drawn_tab_ = tab;
+  if (reuse) {
+    // Retain the clock, icons, badges and navigation during content updates.
+    lv_obj_move_to_index(feedback_, 1);
+    while (lv_obj_get_child_count(root_) > fixed_children_) lv_obj_delete(lv_obj_get_child(root_, -1));
+  } else {
+    lv_obj_clean(root_);
+    badges_[0] = badges_[1] = battery_label_ = nullptr;
+    drawn_dark_ = on(DARK_MODE);
+    lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(root_, lv_color_hex(drawn_dark_ ? 0 : 0xE7EDF2), 0);
+    bar_ = indicator_ = nullptr;
+  }
+  list_ = editor_ = counter_ = readout_ = nullptr;
   if (page_ == CALIBRATE) {
     const int x = (calibration_step_ & 1) ? w - 25 : CAL_X0;
     const int y = (calibration_step_ & 2) ? h - 27 : CAL_Y0;
@@ -655,50 +815,59 @@ void Controller::draw_() {
     button_(root_, (w - 200) / 2, h / 2 - 28, 200, 56, "Unlock terminal", UNLOCK, GREEN);
     return;
   }
-  button_(root_, 0, 0, w, 29, "", NAV + NETWORK, 0x101418);
-  auto *strip = lv_obj_get_parent(bar_);
-  lv_obj_set_style_bg_color(strip, lv_color_hex(0), 0);
-  lv_obj_set_style_text_color(bar_, lv_color_hex(0xFFFFFF), 0);
-  lv_obj_set_width(bar_, 84);
-  lv_obj_align(bar_, LV_ALIGN_LEFT_MID, 5, 0);
-  for (int i = -1; i <= 1; ++i) {
-    auto *dot = lv_obj_create(strip);
-    lv_obj_remove_style_all(dot);
-    lv_obj_set_clickable(dot, false);
-    lv_obj_set_size(dot, 4, 4);
-    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(dot, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_bg_opa(dot, LV_OPA_40, 0);
-    lv_obj_align(dot, LV_ALIGN_CENTER, 8 * i, 0);
+  if (!reuse) {
+    button_(root_, 0, 0, w, 29, "", NAV + NETWORK, 0x101418);
+    auto *strip = lv_obj_get_parent(bar_);
+    lv_obj_set_style_bg_color(strip, lv_color_hex(0), 0);
+    lv_obj_set_style_text_color(bar_, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_font(bar_, chat_font(true), 0);
+    lv_obj_set_width(bar_, 65);
+    battery_label_ = lv_label_create(strip);
+    lv_obj_set_style_text_font(battery_label_, chat_font(true), 0);
+    lv_obj_set_style_text_color(battery_label_, lv_color_hex(0xFFFFFF), 0);
+    lv_label_set_text(battery_label_, "");
+    lv_obj_align(battery_label_, LV_ALIGN_LEFT_MID, 70, 0);
+    lv_obj_align(bar_, LV_ALIGN_LEFT_MID, 5, 0);
+    for (int i = -1; i <= 1; ++i) {
+      auto *dot = lv_obj_create(strip);
+      lv_obj_remove_style_all(dot);
+      lv_obj_set_clickable(dot, false);
+      lv_obj_set_size(dot, 4, 4);
+      lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+      lv_obj_set_style_bg_color(dot, lv_color_hex(0xFFFFFF), 0);
+      lv_obj_set_style_bg_opa(dot, LV_OPA_40, 0);
+      lv_obj_align(dot, LV_ALIGN_CENTER, 6 + 7 * i, 0);
+    }
+    icons_ = lv_obj_create(strip);
+    lv_obj_remove_style_all(icons_);
+    lv_obj_set_clickable(icons_, false);
+    lv_obj_set_size(icons_, 96, 22);
+    lv_obj_align(icons_, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_add_event_cb(icons_, draw_status, LV_EVENT_DRAW_MAIN, &icon_state_);
+    feedback_ = lv_label_create(root_);
+    lv_obj_set_size(feedback_, w - 42, 22);
+    lv_obj_set_style_text_font(feedback_, chat_font(true), 0);
+    lv_obj_set_style_text_align(feedback_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(feedback_, lv_color_hex(0), 0);
+    lv_obj_set_style_bg_opa(feedback_, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(feedback_, lv_color_hex(0xFFFFFF), 0);
+    lv_label_set_long_mode(feedback_, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_label_set_text(feedback_, "");
+    lv_obj_set_hidden(feedback_, true);
+    indicator_ = lv_obj_create(root_);
+    lv_obj_remove_style_all(indicator_);
+    lv_obj_set_clickable(indicator_, false);
+    lv_obj_set_scrollable(indicator_, false);
+    lv_obj_set_size(indicator_, 48, 3);
+    lv_obj_set_y(indicator_, 26);
+    lv_obj_set_style_bg_opa(indicator_, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(indicator_, lv_color_hex(0xFFFFFF), 0);
+    footer_(root_);
+    fixed_children_ = lv_obj_get_child_count(root_);
   }
-  icons_ = lv_obj_create(strip);
-  lv_obj_remove_style_all(icons_);
-  lv_obj_set_clickable(icons_, false);
-  lv_obj_set_size(icons_, 96, 22);
-  lv_obj_align(icons_, LV_ALIGN_RIGHT_MID, 0, 0);
-  lv_obj_add_event_cb(icons_, draw_status, LV_EVENT_DRAW_MAIN, &icon_state_);
-  feedback_ = lv_label_create(root_);
   const bool has_actions = page_ == CHANNELS || (page_ == THREAD && !offset_);
   lv_obj_set_pos(feedback_, 0, h - (has_actions ? 102 : 61));
-  lv_obj_set_size(feedback_, w - 42, 22);
-  lv_obj_set_style_text_font(feedback_, chat_font(true), 0);
-  lv_obj_set_style_text_align(feedback_, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_set_style_text_color(feedback_, lv_color_hex(0), 0);
-  lv_obj_set_style_bg_opa(feedback_, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(feedback_, lv_color_hex(0xFFFFFF), 0);
-  lv_label_set_long_mode(feedback_, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
-  lv_label_set_text(feedback_, "");
-  lv_obj_set_hidden(feedback_, true);
-  indicator_ = lv_obj_create(root_);
-  lv_obj_remove_style_all(indicator_);
-  lv_obj_set_clickable(indicator_, false);
-  lv_obj_set_scrollable(indicator_, false);
-  lv_obj_set_size(indicator_, 48, 3);
-  lv_obj_set_y(indicator_, 26);
-  lv_obj_set_style_bg_opa(indicator_, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(indicator_, lv_color_hex(0xFFFFFF), 0);
   header_();
-  footer_(root_);
   list_ = lv_obj_create(root_);
   lv_obj_move_foreground(feedback_);
   lv_obj_remove_style_all(list_);
@@ -839,11 +1008,11 @@ void Controller::draw_() {
            : page_ == RESULTS ? "No matching messages"
            : page_ == CHATS ? "Open Channels to start a chat."
                             : "No saved records");
-    if ((page_ == CHATS || page_ == CHANNELS) && scroll > 0 && !loading_) {
+    if ((returning || page_ == CHATS || page_ == CHANNELS) && scroll > 0 && !loading_) {
       lv_obj_update_layout(list_);
       lv_obj_scroll_to_y(list_, scroll, LV_ANIM_OFF);
     }
-    if (page_ == THREAD && shown) {
+    if (page_ == THREAD && shown && !returning) {
       lv_obj_update_layout(list_);
       lv_obj_scroll_to_y(list_, lv_obj_get_scroll_bottom(list_), LV_ANIM_OFF);
     }
@@ -856,20 +1025,39 @@ void Controller::draw_() {
   auto number = [&](Setting n) {
     row_(Str(number_names[n]) + "    " + to_string(int(value(n))) + "    +", NUMBER + n);
   };
+  auto section = [&](const char *title) {
+    auto *line = lv_obj_create(list_);
+    lv_obj_remove_style_all(line);
+    lv_obj_set_size(line, w - 54, 1);
+    lv_obj_set_pos(line, 5, y_ + 3);
+    lv_obj_set_style_bg_color(line, lv_color_hex(drawn_dark_ ? 0x666666 : 0xAAAAAA), 0);
+    lv_obj_set_style_bg_opa(line, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(line, false);
+    auto *l = lv_label_create(list_);
+    lv_obj_set_pos(l, 6, y_ + 8);
+    lv_obj_set_style_text_font(l, chat_font(true), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(drawn_dark_ ? 0xCCCCCC : 0x333333), 0);
+    lv_label_set_text(l, title);
+    y_ += 28;
+  };
   switch (page_) {
     case SETTINGS:
-      row_("Radio & companion", NAV + RADIO);
+      section("RADIO & NETWORK");
+      row_("Companion & radio", NAV + RADIO);
       row_("Connections", NAV + NETWORK);
-      row_("Display & touch", NAV + DISPLAY);
-      row_("Notifications", NAV + LIGHTS);
-      row_("Messages & storage", NAV + DATA_MENU);
       row_("Mesh settings", NAV + MESH);
       row_("Signal & activity", NAV + STATS);
+      section("HARDWARE");
+      row_("Display & touch", NAV + DISPLAY);
+      row_("Hardware check", NAV + HARDWARE);
+      section("MESSAGES");
+      row_("Notifications", NAV + LIGHTS);
+      row_("Messages & storage", NAV + DATA_MENU);
+      section("SYSTEM");
       row_("System & help", NAV + SYSTEM_MENU);
       break;
     case SYSTEM_MENU:
       row_("Quick guide", NAV + TIPS);
-      row_("Hardware check", NAV + HARDWARE);
       row_("Lock screen", NAV + LOCKED);
       row_("Restart terminal", RESTART, RED);
       break;
@@ -879,6 +1067,7 @@ void Controller::draw_() {
       row_("Mark all as read", READ_ALL);
       break;
     case DISPLAY:
+      row_(Str("Text size   ") + (font_size_ == 0 ? "Small" : font_size_ == 1 ? "Normal" : "Large"), TEXT_SIZE);
       toggle(DARK_MODE);
       toggle(INVERT_PANEL);
       row_("Calibrate touch", CAL_START, GREEN);
@@ -961,14 +1150,45 @@ void Controller::draw_() {
       row_("Increase by 1 dB", POWER_UP);
       if (previous_power_ >= -9) row_("Restore " + to_string(previous_power_) + " dBm", RESTORE_POWER);
       break;
+    case DISCOVER: {
+      auto &scan = meshcore_ble_bridge::discovery;
+      if (scan.active()) row_("Stop scan", STOP_SCAN);
+      else row_("Scan again", START_SCAN, GREEN);
+      if (!scan.active() && !scan.count()) row_("None found. Disconnect the phone and check Companion mode.");
+      if (scan.count()) row_("Verify the MAC before pairing.");
+      for (unsigned i = 0; i < scan.count(); ++i) {
+        const auto &radio = scan.at(i);
+        row_(Str(radio.name) + "   " + to_string(radio.rssi) + " dBm\n" +
+             meshcore_ble_bridge::format_mac(radio.address), PICK_SCAN + i);
+      }
+      break;
+    }
+    case PROFILES: {
+      section("SAVED COMPANIONS");
+      unsigned saved = 0;
+      for (unsigned i = 0; i < 4; ++i) {
+        const auto address = link_->profile_address(i);
+        if (!address) continue;
+        ++saved;
+        const bool current = address == link_->companion_address();
+        row_(Str(current ? "Current" : "Switch to") + "\n" + meshcore_ble_bridge::format_mac(address),
+             current ? 0 : PICK_PROFILE + i);
+      }
+      if (!saved) row_("No saved profiles");
+      if (link_->companion_address()) row_("Forget device", FORGET, RED);
+      if (link_->overridden()) row_("Reset active to YAML", PAIR_RESET);
+      break;
+    }
     case COMPANION:
+      row_("Find companion", START_SCAN, GREEN);
+      row_("Saved devices", NAV + PROFILES);
       row_(pair_mac_ ? "BLE MAC\n" + meshcore_ble_bridge::format_mac(pair_mac_) : "BLE MAC\nTap to enter", NAV + MAC_EDIT);
       row_(pin_changed_ ? "BLE PIN\nEdited" : link_->passkey() != UINT32_MAX && pair_mac_ == link_->companion_address() ?
            "BLE PIN\nSaved" : "BLE PIN\nEnter 6 digits", NAV + PIN_EDIT);
       row_(pair_ip_ ? "Home Assistant IP\n" + meshcore_ble_bridge::format_host(pair_ip_) :
            "Home Assistant IP\nOptional / Bridge off", NAV + IP_EDIT);
       row_("Save and restart", PAIR_SAVE, GREEN);
-      if (link_->overridden()) row_("Reset to YAML defaults", PAIR_RESET);
+      if (link_->companion_address()) row_("Forget device", FORGET, RED);
       break;
     case STATS:
     case RADIO:
@@ -985,6 +1205,7 @@ void Controller::draw_() {
         row_("Network activity", NAV + ACTIVITY, GREEN);
         row_("RSSI & SNR graphs", NAV + GRAPH);
       }
+      if (link_->battery_mv()) row_("Battery   " + to_string(link_->battery_mv()) + " mV");
       row_((node_.empty() ? "Companion" : node_) + "   " + (battery_ < 0 ? "" : to_string(battery_) + "%") +
            "\n" + (rssi_ ? db(rssi_) : "--") + "    SNR " +
            (snr_ > -100 ? to_string(snr_).substr(0, 5) : "--"));
@@ -1073,7 +1294,7 @@ void Controller::draw_() {
         if (!fresh_()) break;
         row_("Trace route", TRACE);
         row_("Request telemetry", TELEMETRY);
-        row_("Discover path", DISCOVER);
+        row_("Discover path", DISCOVER_PATH);
         row_("Repeater status", STATUS);
       }
       break;
@@ -1099,6 +1320,21 @@ void Controller::draw_() {
       if (!custom_->state.empty()) row_(custom_->state, REPLY + replies_.size(), GREEN);
       break;
     case CONFIRM:
+      if (confirm_ == START_SCAN) {
+        row_("Scan for 12 seconds?");
+        row_("Temporarily disconnects the radio and HA bridge. Your saved pairing stays.");
+        row_("Start scan", OK, GREEN);
+        break;
+      }
+      if (confirm_ == FORGET || confirm_ == USE_PROFILE) {
+        const bool forget = confirm_ == FORGET;
+        row_(Str(forget ? "Forget this device?\n" : "Switch to this profile?\n") +
+             meshcore_ble_bridge::format_mac(forget ? link_->companion_address() : link_->profile_address(profile_index_)));
+        row_(forget ? "Removes the CYD pairing settings. Keeps chats, HA IP and Bluetooth bond." :
+             "Uses this radio's saved PIN, HA IP and chat history.");
+        row_(forget ? "Forget and restart" : "Switch and restart", OK, forget ? RED : GREEN);
+        break;
+      }
       if (confirm_ == PAIR_SAVE || confirm_ == PAIR_RESET) {
         row_(confirm_ == PAIR_RESET ? "Reset BLE and HA IP to YAML defaults?" :
              Str(sd_->mounted() ? "Save to CYD + SD?" : "No SD: save on CYD?") + "\n" + meshcore_ble_bridge::format_mac(pair_mac_));
@@ -1259,8 +1495,55 @@ void Controller::handle_(int a) {
     if (a != NAV + CHATS && a != NAV + CHANNELS && a != NAV + CONTACTS) return;
     close_controls_();
   }
+  auto &scan = meshcore_ble_bridge::discovery;
+  if (a == TEXT_SIZE) {
+    font_size_ = (font_size_ + 1) % 3;
+    if (!font_pref_.save(&font_size_)) notice_("Size changed for session");
+    paint_ = true;
+    return;
+  }
+  if (a == START_SCAN || (a == OK && page_ == CONFIRM && confirm_ == START_SCAN)) {
+    if (power_at_[1]) return notice_("Wait for Bluetooth");
+    if (a == START_SCAN && link_->companion_address()) {
+      if (page_ == DISCOVER) back_page_();
+      confirm_ = START_SCAN;
+      return go_(CONFIRM);
+    }
+    if (const char *problem = scan.start(*link_)) return notice_(problem);
+    scan_running_ = true;
+    scan_count_ = 0;
+    return go_(DISCOVER);
+  }
+  if (a == STOP_SCAN) {
+    scan_running_ = false;
+    scan.stop();
+    paint_ = true;
+    return notice_("Scan stopped");
+  }
+  if (a >= PICK_SCAN && a < PICK_SCAN + 6) {
+    if (page_ != DISCOVER || unsigned(a - PICK_SCAN) >= scan.count()) return;
+    const auto address = scan.at(a - PICK_SCAN).address;
+    if (pair_mac_ != address) {
+      pair_pin_ = 0;
+      pin_changed_ = false;
+    }
+    pair_mac_ = address;
+    go_(COMPANION);
+    return notice_(address == link_->companion_address() ? "Current radio found" : "Check MAC and enter PIN");
+  }
+  if (a >= PICK_PROFILE && a < PICK_PROFILE + 4) {
+    if (page_ != PROFILES || !link_->profile_address(a - PICK_PROFILE)) return;
+    profile_index_ = a - PICK_PROFILE;
+    confirm_ = USE_PROFILE;
+    return go_(CONFIRM);
+  }
+  if (a == FORGET) {
+    confirm_ = FORGET;
+    return go_(CONFIRM);
+  }
   if (a == PAIR_SAVE || a == PAIR_RESET) {
-    if (page_ != COMPANION) return;
+    if (page_ != COMPANION && page_ != PROFILES) return;
+    if (a == PAIR_SAVE && !link_->profile_space(pair_mac_)) return notice_("Full - forget a device first");
     if (a == PAIR_SAVE && !pair_mac_) return notice_("Enter BLE MAC first");
     if (a == PAIR_SAVE && !pin_changed_ &&
         (pair_mac_ != link_->companion_address() || link_->passkey() == UINT32_MAX))
@@ -1298,8 +1581,8 @@ void Controller::handle_(int a) {
     if (!preview_) return;
     close_preview_();
     if (a == OPEN_PREVIEW && page_ != LOCKED && !editor_) {
+      go_(CHATS);
       chat_ = incoming_;
-      back_ = CHATS;
       go_(THREAD);
     }
     return;
@@ -1328,8 +1611,8 @@ void Controller::handle_(int a) {
   }
   if ((page_ == CHANNELS || page_ == CHATS) && (a == NAV + OPTIONS || a == LEAVE_CHANNEL || a == ERASE)) {
     if (revealed_ < 0 || loading_) return;
-    from_swipe_ = true;
-  } else if (a == NAV + OPTIONS) from_swipe_ = false;
+    history_.changed_chat();
+  }
   if (a == LEAVE_CHANNEL) {
     if (!channel_key(chat_.key) || !strcmp(chat_.key, "c0") || !meshcore_ble_bridge::Companion::hashtag(chat_.name))
       return notice_("Protected channel");
@@ -1344,39 +1627,31 @@ void Controller::handle_(int a) {
       refresh_();
       return notice_("Channel no longer joined");
     }
-    from_swipe_ = false;
+    if (page_ != THREAD && page_ != RESULTS) history_.changed_chat();
     if (page_ == CHANNELS) {
       chat_ = rows_[a - ITEM];
-      back_ = CHANNELS;
-      result_page_ = offset_;
       go_(THREAD);
     } else if (page_ == RESULTS) {
       if (search_from_ == CHATS) chat_ = rows_[a - ITEM];
-      result_page_ = offset_;
       detail_ = rows_[a - ITEM];
       detail_from_ = RESULTS;
-      back_ = RESULTS;
       go_(DETAIL);
     } else if (page_ == ARCHIVE_LIST) {
       chat_ = rows_[a - ITEM];
-      result_page_ = offset_;
-      back_ = ARCHIVE_LIST;
       go_(OPTIONS);
     } else if (page_ == THREAD) {
       detail_ = rows_[a - ITEM];
       detail_from_ = THREAD;
-      selected_ = offset_;
       go_(DETAIL);
     } else {
       chat_ = rows_[a - ITEM];
-      back_ = page_;
       go_(page_ == CHATS ? THREAD : PROFILE);
     }
     return;
   }
   if (a >= NAV) {
     if (a == NAV + COMPANION) {
-        pair_ip_ = link_->host();
+      pair_ip_ = link_->host();
       pair_mac_ = link_->companion_address();
       pair_pin_ = 0;
       pin_changed_ = false;
@@ -1419,91 +1694,7 @@ void Controller::handle_(int a) {
       go_(CHATS);
       break;
     case BACK:
-      switch (page_) {
-        case CHATS:
-        case CONTACTS:
-        case CHANNELS:
-        case SETTINGS:
-          go_(CHATS);
-          break;
-        case TIPS:
-        case HARDWARE:
-          go_(SYSTEM_MENU);
-          break;
-        case EDIT_REPLY:
-        case CARD:
-          go_(DATA_MENU);
-          break;
-        case PHONE:
-          go_(RADIO);
-          break;
-        case MAC_EDIT:
-        case IP_EDIT:
-        case PIN_EDIT:
-          go_(COMPANION);
-          break;
-        case COMPANION:
-          go_(RADIO);
-          break;
-        case SEARCH_EDIT:
-        case RESULTS:
-          if (back_ == RESULTS) back_ = CHATS;
-          go_(search_from_);
-          break;
-        case ARCHIVE_LIST:
-          go_(CARD);
-          break;
-        case POWER_EDIT:
-        case RENAME_EDIT:
-          go_(RADIO);
-          break;
-        case ROUTE:
-          go_(PROFILE);
-          break;
-        case COMPOSE:
-          draft_ = lv_textarea_get_text(editor_);
-          go_(THREAD);
-          break;
-        case DETAIL:
-          go_(detail_from_, detail_from_ == RESULTS ? result_page_ : selected_);
-          break;
-        case OPTIONS:
-          if (from_swipe_) {
-            go_(back_, result_page_);
-            break;
-          }
-          if (back_ == ARCHIVE_LIST) {
-            go_(ARCHIVE_LIST, result_page_);
-            break;
-          }
-          go_(THREAD);
-          break;
-        case QUICK:
-          go_(THREAD);
-          break;
-        case THREAD:
-          go_(back_, back_ == CHANNELS || back_ == RESULTS || back_ == ARCHIVE_LIST ? result_page_ : 0);
-          break;
-        case PROFILE:
-          go_(CONTACTS);
-          break;
-        case LOG_TESTS:
-          go_(ANTENNA);
-          break;
-        case ANTENNA:
-        case LOG_STATS:
-        case GRAPH:
-        case ACTIVITY:
-        case PACKETS:
-          go_(STATS);
-          break;
-        case CONFIRM:
-          go_(confirm_ == PAIR_SAVE || confirm_ == PAIR_RESET ? COMPANION : confirm_ == JOIN_CHANNEL ? CHANNELS : (confirm_ == ERASE || confirm_ == LEAVE_CHANNEL) ? OPTIONS : (confirm_ == RENAME || confirm_ == APPLY_POWER) ? RADIO : confirm_ == MODE || confirm_ == FLOOD ? MESH : SETTINGS);
-          break;
-        default:
-          go_(SETTINGS);
-      }
-      break;
+      return back_page_();
     case PREV:
       go_(page_, std::max(0, offset_ - (page_ == GRAPH ? 24 : 4)));
       break;
@@ -1527,9 +1718,9 @@ void Controller::handle_(int a) {
       request_("refresh");
       [[fallthrough]];
     case ENTER:
-      page_ = CONTACTS;
-      filter_ = 3;
       go_(CONTACTS);
+      filter_ = 3;
+      refresh_();
       break;
     case SUBMIT:
       // A second keyboard event may arrive after navigation but before redraw.
@@ -1605,7 +1796,7 @@ void Controller::handle_(int a) {
     case TELEMETRY:
       request_("telemetry", chat_.key);
       break;
-    case DISCOVER:
+    case DISCOVER_PATH:
       request_("path", chat_.key);
       break;
     case STATUS:
@@ -1675,6 +1866,14 @@ void Controller::handle_(int a) {
       break;
     case OK:
       if (page_ != CONFIRM) break;
+      if (confirm_ == FORGET || confirm_ == USE_PROFILE) {
+        if (link_->in_flight()) return notice_("Radio busy - retry");
+        if (!(confirm_ == FORGET ? link_->forget_profile() : link_->select_profile(profile_index_)))
+          return notice_("Save failed - retry");
+        notice_("Restarting...");
+        App.safe_reboot();
+        break;
+      }
       if (confirm_ == PAIR_SAVE || confirm_ == PAIR_RESET) {
         if (link_->in_flight()) return notice_("Radio busy - retry");
         const bool card = sd_->mounted() && confirm_ == PAIR_SAVE;

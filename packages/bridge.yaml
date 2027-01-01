@@ -11,6 +11,12 @@ esp32_ble_tracker:
     interval: 1100ms
     window: 110ms
 
+# Discovery must release its temporary hold even if the user leaves the picker.
+interval:
+  - interval: 250ms
+    then:
+      - lambda: meshcore_ble_bridge::discovery.tick();
+
 ble_client:
   - id: meshcore_ble
     mac_address: "${meshcore_default_mac}"

@@ -1,5 +1,7 @@
 # Archive, backup and recovery
 
+The original companion keeps the existing archive. Other radios use separate subdirectories under /meshcore named with a 16-digit hexadecimal identifier derived from the BLE address. Unpaired operation uses /meshcore/unpaired. Reusing a profile slot does not reuse another chat directory. Older mixed histories cannot be split retroactively. Keep the full folder when backing up.
+
 Use an existing FAT32 card with a backup. The terminal never formats media. The card and exports contain **readable conversations, contact information and routes**. Protect them physically. Distribute neither the backup nor the exported files. Only pass public metadata into the sync API. This storage layer has no need for the BLE PIN, radio private key, Wi-Fi credentials or channel secrets.
 
 ## Bring-up

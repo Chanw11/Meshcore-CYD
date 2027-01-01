@@ -28,6 +28,8 @@ void Controller::bind(bool display_ok, Archive &sd, Bridge &link, time::RealTime
   lv_obj_clean(root_);
   lv_obj_set_scrollable(root_, false);
   last_input_ = millis();
+  font_pref_ = global_preferences->make_preference<uint8_t>(0x4D434653);
+  if (!font_pref_.load(&font_size_) || font_size_ > 2) font_size_ = 1;
   pair_mac_ = link.companion_address();
   pair_ip_ = link.host();
   go_(link.configured() ? page_ : COMPANION);
@@ -51,8 +53,6 @@ void Controller::on_wire_(const meshcore_ble_bridge::RadioEvent &e) {
       chat_ = {};
       copy_text(chat_.key, e.target);
       copy_text(chat_.name, e.name);
-      back_ = CHANNELS;
-      result_page_ = 0;
       go_(THREAD);
     }
     notice_(e.body);
@@ -323,13 +323,18 @@ void Controller::notice_(const Str &s) {
 void Controller::loop() {
   if (!sd_) return;
   uint32_t now = millis();
-  if (now - tick_ < 40) return;
+  if (now - tick_ < (controls_ || touch_down_ || action_ ? 16u : 32u)) return;
   tick_ = now;
   if (!root_) {
     update_light_(now);
     return;
   }
-  if (tap_.take_pull() && bar_ && !preview_ && !asleep_ && !paint_) open_controls_();
+  panel_gesture_(now);
+  update_power_(now);
+  if (tap_.take_back() && !preview_ && !asleep_ && !saving_profile_ && !action_) {
+    if (controls_) close_controls_();
+    else if (bar_) back_page_();
+  }
   if (controls_) {
     if (!on(SCREEN) || page_ == LOCKED || page_ == CALIBRATE || !bar_) close_controls_();
     else update_controls_(now);
@@ -379,7 +384,10 @@ void Controller::loop() {
     lv_obj_delete(shield_);
     if (page_ == THREAD && !offset_ && (!list_ || lv_obj_get_scroll_bottom(list_) <= 10)) refresh_();
   }
-  update_light_(now);
+  if (now - light_at_ >= 40) {
+    light_at_ = now;
+    update_light_(now);
+  }
   if (page_ == HARDWARE && readout_) {
     char buf[128];
     snprintf(buf, sizeof buf, "Touch %d, %d    Raw %d, %d\nLight %d mV    Heap %u KiB\nSD  %s", touch_x_,
@@ -422,7 +430,8 @@ void Controller::loop() {
     go_(HARDWARE);
     notice_("Calibration timed out");
   }
-  if (paint_ && !touch_down_ && !asleep_ && lv_display_get_inactive_time(nullptr) > 50) {
+  if (paint_ && !touch_down_ && !asleep_ && !controls_ &&
+      (!loading_ || now - load_at_ >= 110 || !bar_)) {
     paint_ = false;
     draw_();
   }

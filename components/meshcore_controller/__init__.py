@@ -12,7 +12,7 @@ Controller = cg.esphome_ns.namespace("meshcore_controller").class_("Controller",
 
 
 def select_widgets(config):
-    defines.get_lv_fonts_used().add("montserrat_12")
+    defines.get_lv_fonts_used().update(("montserrat_12", "montserrat_16"))
     defines.add_lv_use("BUTTON", "KEYBOARD", "BUTTONMATRIX", "TEXTAREA", "LABEL")
     return config
 

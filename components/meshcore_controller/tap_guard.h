@@ -16,7 +16,8 @@ class TapGuard {
       pull_ok_ = !blocked_ && y >= 0 && y < 30;
       pull_ = false;
       swipe_ok_ = !blocked_;
-      swipe_ = false;
+      swipe_ = back_ = false;
+      right_ok_ = !blocked_;
       settling_ = false;
       active_ = true;
       started_ = now;
@@ -29,11 +30,12 @@ class TapGuard {
     down_ = dy;
     if (dx < -32 || dx > 32 || dy < -10) pull_ok_ = false;
     left_ = -dx;
+    if (dy > 21 || dy < -21 || dx < -12) right_ok_ = false;
     if (dy > 16 || dy < -16 || dx > 12) swipe_ok_ = false;
     if (dx * dx + dy * dy >= DRAG_PX * DRAG_PX) blocked_ = true;
   }
   void scrolled() {
-    if (active_) { blocked_ = true; swipe_ok_ = pull_ok_ = false; }
+    if (active_) { blocked_ = true; swipe_ok_ = right_ok_ = pull_ok_ = false; }
   }
   void lift(uint32_t now) {
     if (!active_ || lifting_) return;
@@ -46,10 +48,18 @@ class TapGuard {
       active_ = lifting_ = false;
       settling_ = blocked_;
       pull_ = pull_ok_ && down_ >= 54 && ended_ - started_ >= MIN_PRESS_MS;
+      back_ = right_ok_ && left_ <= -52 && ended_ - started_ >= MIN_PRESS_MS;
       swipe_ = swipe_ok_ && left_ >= 52 && ended_ - started_ >= MIN_PRESS_MS;
       valid_ = !blocked_ && ended_ - started_ >= MIN_PRESS_MS;
     }
     return active_;
+  }
+  int pull_distance() const { return active_ && pull_ok_ ? down_ : 0; }
+  int vertical() const { return down_; }
+  bool take_back() {
+    bool back = back_;
+    back_ = false;
+    return back;
   }
   bool active() const { return active_; }
   bool take_pull() {
@@ -73,7 +83,7 @@ class TapGuard {
  private:
   int x_{}, y_{}, left_{}, down_{};
   bool pull_ok_{}, pull_{};
-  bool swipe_ok_{}, swipe_{};
+  bool swipe_ok_{}, swipe_{}, right_ok_{}, back_{};
   uint32_t started_{}, ended_{};
   bool blocked_{}, active_{}, lifting_{}, settling_{}, valid_{};
 };

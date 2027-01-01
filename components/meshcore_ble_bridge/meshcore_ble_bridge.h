@@ -40,9 +40,15 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   bool overridden() const { return overridden_; }
   bool stage_profile(uint64_t address, uint32_t pin, uint32_t ip, bool restore, bool card);
   bool commit_profile();
-  bool configured() const { return selected_.valid() && (host_ || vault_.slot < 3); }
+  uint64_t profile_address(unsigned index) const { return index < 4 ? addresses_[index] : 0; }
+  bool profile_space(uint64_t address) const { return profile_index_(address) < 4; }
+  bool select_profile(unsigned index);
+  bool forget_profile();
+  bool configured() const { return selected_.valid() && (host_ || book_.active < 4); }
   const uint8_t *packet() const { return pending_.packet; }
-  unsigned slot() const { return pending_.slot; }
+  unsigned slot() const { return 2 * pending_index_ + pending_.slot; }
+  int battery_percent() const { return ready_ ? radio_.battery_percent(millis()) : -1; }
+  uint16_t battery_mv() const { return ready_ ? radio_.battery_mv(millis()) : 0; }
   bool bluetooth_on() const { return bluetooth_on_; }
   bool set_bluetooth(bool enabled);
   bool in_flight() const {
@@ -112,11 +118,21 @@ class MeshCoreBLEBridge final : public Component, public ble_client::BLEClientNo
   struct Vault {
     uint8_t key[16]{}, packet[44]{};
     uint32_t slot{3};  // 0/1 alternate SD copies, 2 internal only, 3 YAML defaults
-  } vault_, pending_;
-  ESPPreferenceObject vault_pref_;
+  } pending_;
+  struct ProfileBook {
+    Vault entries[4]{};
+    uint64_t legacy_id{};
+    uint32_t active{4};  // 4 = YAML defaults, 5 = explicitly unpaired
+    uint32_t retained_host{};
+  } book_;
+  uint64_t addresses_[4]{};
+  unsigned pending_index_{4};
+  unsigned profile_index_(uint64_t address) const;
+  bool save_book_(const ProfileBook &next);
+  bool seal_(Vault &entry, Pairing pair, uint32_t ip);
+  ESPPreferenceObject vault_pref_, book_pref_;
   Pairing yaml_, selected_;
   uint32_t host_{};
-  bool changed_radio_{};
   socket::Ipv4AllowEntry allowed_host_{};
   bool overridden_{}, bluetooth_on_{true};
   uint32_t initial_delay_{3000}, next_delay_{3000};

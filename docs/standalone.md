@@ -1,18 +1,20 @@
 # Standalone chats and the HA bridge
 
+A tilde before the battery percentage indicates a voltage estimate for one Li-ion cell, scaled from 3.3 to 4.2 V. The radio screen shows measured mV. Local mode polls during quiet gaps, at most every two minutes. With HA connected the CYD observes existing battery and core-stat replies. Values expire after ten minutes. A missing reading is normal if the client never requests it.
+
 ## Upgrade
 
 In Device Builder, edit only the release line under substitutions and keep your keys, panel and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.20
+  meshcore_cyd_release: v0.1.0-alpha.21
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Existing valid touch calibration carries over. No HA files or updater are required.
 
 ## Quick controls
 
-Drag down from the top status bar by about a quarter of the screen, then lift. Tap **Back** to return or the gear for Settings. A short tap on the clock still opens network details.
+Drag down from the status bar to reveal quick controls. Drag up to dismiss. Tap **Back** to return or the gear for Settings. A short tap on the clock still opens network details.
 
 | Tile | Effect |
 | --- | --- |
@@ -21,7 +23,7 @@ Drag down from the top status bar by about a quarter of the screen, then lift. T
 | Phone handoff | On releases the companion until you resume, even across reboots. Connect the phone in the MeshCore app. Disconnect it there before switching handoff off. Keep Bluetooth enabled for the CYD to reconnect. Timed options remain in Settings. |
 | Dark mode | Changes the screen theme. |
 | Quiet hours | Enables or disables the configured schedule. Set times under Notifications. |
-| Companion | Opens the MAC, PIN and HA IP editor. See [pairing and recovery](bridge.md#companion-settings). |
+| Companion | Find, switch, edit or forget a radio. See [pairing and recovery](bridge.md#companion-settings). |
 
 The panel rejects power changes while a radio operation is in flight. Wait for the task to finish and tap again. Leave Wi-Fi enabled during OTA.
 
@@ -63,7 +65,7 @@ Swipe a row left by about a quarter of the portrait screen, lift and tap **Setti
 
 The activity line and task label cover searches, page loads, BLE operations, sends, SD actions and optional HA requests. Channel scans show the current slot and the total when available. An HA update can be a general status report. Check the result in HA if the request times out. Avoid repeating an unconfirmed command.
 
-Unconfigured devices open pairing after calibration. Reopen it from Settings / System & help. In a conversation, Older and Newer move one page at a time. Latest jumps to the newest page. Chat options opens search, mute, pin and export controls. The side arrows scroll within the current page.
+Unconfigured devices open pairing after calibration. Find the guide in Settings / System & help. In a conversation, Older and Newer move one page at a time. Latest jumps to the newest page. Chat options opens search, mute, pin and export controls. The side arrows scroll within the current page.
 
 ## Verify Public and #test
 
@@ -90,4 +92,4 @@ Unconfigured devices open pairing after calibration. Reopen it from Settings / S
 | See repeaters and routes | Settings / Mesh settings → Refresh repeater list in Local mode, or Settings / Mesh settings → Repeaters. New advertisements can populate the directory. Open a profile → View cached route. Hop hashes can be ambiguous. This uses known contacts and passive discovery, without broadcasting a network-wide probe. |
 | Inspect traffic | Settings / Signal & activity / Network activity shows session counters and 12 one-minute buckets. Recent packets holds six entries. |
 | Check signal | Settings / Signal & activity → RSSI & SNR graphs. Up to 24 samples per page, newest on the right. Sampling needs valid time, a writable SD and RSSI reports. Open Values for numbers. |
-| Configure the companion | In Local mode open Settings / Radio & companion. Rename or select TX power, tap Proposed and confirm. The CYD reads back the setting. Prior values are available during this session. Verify the result before continuing. Other radio settings use phone takeover. |
+| Configure the companion | In Local mode open Settings / Companion & radio. Rename or select TX power, tap Proposed and confirm. The CYD reads back the setting. Prior values are available during this session. Verify the result before continuing. Other radio settings use phone takeover. |

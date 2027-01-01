@@ -2,10 +2,33 @@
 #include "../components/meshcore_ble_bridge/framing.h"
 #include "../components/meshcore_ble_bridge/pairing.h"
 #include "../components/meshcore_ble_bridge/companion.h"
+#include "../components/meshcore_ble_bridge/discovery.h"
+#include "battery_test.h"
 #include <cassert>
+#include <cstring>
 #include <vector>
 
 using namespace esphome::meshcore_ble_bridge;
+
+static void test_discovery() {
+  DiscoveryList radios;
+  assert(!radios.observe(0, -50, "MeshCore", true));
+  assert(!radios.observe(0xffffffffffffULL, -50, "MeshCore", true));
+  assert(!radios.observe(1, -36, "Headphones", false));
+  assert(radios.observe(1, -60, "MeshCore-Test", false));
+  assert(radios.observe(2, -55, {}, true));
+  assert(radios.observe(2, -49, "MESHCORE\n123", false));
+  assert(radios.observe(1, -44, {}, false));
+  assert(radios.count() == 2 && radios.at(1).address == 2);
+  assert(std::string(radios.at(1).name) == "MESHCORE?123" && radios.at(1).rssi == -49);
+  assert(std::string(radios.at(0).name) == "MeshCore-Test");
+  for (unsigned i = 3; i <= DiscoveryList::LIMIT; ++i) assert(radios.observe(i, -60, "meshcore", false));
+  assert(!radios.observe(99, -60, "meshcore", false));
+  assert(radios.observe(1, -33, "MeshCore-0123456789012345678901234567890", false));
+  assert(strlen(radios.at(0).name) == 29);
+  radios.clear();
+  assert(radios.count() == 0);
+}
 
 static void test_radio() {
   Companion radio;
@@ -401,6 +424,8 @@ static void test_pairing() {
 }
 
 int main() {
+  test_discovery();
+  test_battery();
   test_pairing();
   test_channel_jobs();
   assert(!expects_reply(39, 4));

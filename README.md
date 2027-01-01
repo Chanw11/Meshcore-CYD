@@ -7,7 +7,7 @@
 
 The CYD receives and sends chats through a MeshCore BLE companion. With the Home Assistant TCP bridge connected it mirrors live traffic. Without a TCP client it reads the companion directly. Your existing ESPHome YAML works in both modes.
 
-**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.20` and choose **Install → Wirelessly** in Device Builder. If you previously used only YAML secrets for pairing, have those three values handy to enter once after OTA. No Home Assistant files are required. [Standalone use and limitations](docs/standalone.md)
+**Upgrading an existing device?** Set `meshcore_cyd_release` to `v0.1.0-alpha.21` and choose **Install → Wirelessly** in Device Builder. If you previously used only YAML secrets for pairing, have those three values handy to enter once after OTA. No Home Assistant files are required. [Standalone use and limitations](docs/standalone.md)
 
 | Terminal | Hardware | Home Assistant |
 | --- | --- | --- |
@@ -22,7 +22,11 @@ The CYD receives and sends chats through a MeshCore BLE companion. With the Home
 
 Pull down from the three dots for quick controls and tap the gear for **Settings**. Tap the clock or icons for connection details. White Bluetooth and Wi-Fi icons mean enabled. A blue house means the ESPHome API is connected, and a green antenna means the companion is ready. A gray slash means off or disconnected.
 
-On first use enter **BLE MAC**, **BLE PIN** and the **Home Assistant IP** on the CYD. Tap **Set** for each, then **Save and restart**. Leave the IP empty to keep TCP disabled. Pull down and tap **Companion** to edit later. [Pairing and recovery](docs/bridge.md#companion-settings)
+On first use tap **Find companion** and verify the MAC, or enter it manually. Set **BLE PIN** and the **Home Assistant IP** on the CYD. Tap **Set** for each, then **Save and restart**. Leave the IP empty to keep TCP disabled. Pull down and tap **Companion** to edit later. [Pairing and recovery](docs/bridge.md#companion-settings)
+
+Swipe right for **Back**. The rounded square opens Chats. Its badge counts all unread messages. Channels counts just unread channel messages. Choose **Settings / Display & touch / Text size** for small, normal or large list and chat text.
+
+**Test discovery without forgetting your radio.** Disconnect your phone, pull down and tap **Companion / Find companion**. Confirm the 12-second scan, check that the MAC matches and tap Back. This briefly disconnects an idle companion and its TCP bridge. **Saved devices** lets you switch between up to four profiles and their separate SD histories.
 
 Swipe left on a row for **Settings**. In Chats, **Clear** deletes the local conversation history. In Channels, **Leave** removes a joined hashtag from the radio for all clients and keeps the SD archive. Both ask for confirmation. The moving line in the header shows when the CYD is working.
 
