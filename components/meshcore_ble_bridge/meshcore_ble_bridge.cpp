@@ -213,7 +213,7 @@ void MeshCoreBLEBridge::read_command_() {
   }
   radio_.observe_send(command, frame_.size());
   if (command[0] == 4) ha_contacts_ = true;
-  ++ha_pending_;
+  if (expects_reply(command[0], frame_.size())) ++ha_pending_;
   write_command_(command, frame_.size());
 }
 

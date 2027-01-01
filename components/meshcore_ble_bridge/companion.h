@@ -167,7 +167,7 @@ class Companion {
   }
 
   void tick(uint32_t now) {
-    while (queued() && now - outbox_[front_].at >= 15000) discard_front_();
+    while (queued() && now - outbox_[front_].at >= 15000) discard_front_("Queue timed out");
     if (awaiting_ && now - ack_start_ >= ack_limit_) {
       awaiting_ = false;
       ack_.status = "unconfirmed";
@@ -349,6 +349,13 @@ class Companion {
       case 2:
       case 3:
         if (cmd == 3 && code == 0) remember_channel_(now);
+        if (code == 1) {
+          int reason = n > 1 ? p[1] : 0;
+          if (reason == 2) sent_.info = cmd == 3 ? "Check channel on radio" : "Contact not found";
+          else if (reason == 3) sent_.info = "Radio queue full";
+          else if (reason == 6) sent_.info = "Invalid request";
+          else sent_.info = "Radio error " + std::to_string(reason);
+        }
         outgoing_(code == 1 ? "failed" : "accepted");
         if (code == 6 && u32_(p + 2)) {
           ack_ = sent_;
@@ -428,12 +435,12 @@ class Companion {
     front_ = (front_ + 1) % CAPACITY;
     --queued_count_;
   }
-  void discard_front_() {
+  void discard_front_(const char *reason = "Disconnected before send") {
     auto &item = outbox_[front_];
     auto event = outgoing_frame_(item.frame.data, item.frame.len);
     event.target = item.target;
     event.status = "failed";
-    event.info = "Not transmitted";
+    event.info = reason;
     pop_front_();
     emit_(event);
   }

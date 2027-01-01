@@ -13,6 +13,11 @@ static constexpr size_t HEADER_SIZE = 3;
 
 inline bool usable_mtu(uint16_t mtu) { return mtu >= FRAME_LIMIT + 3 && mtu <= 517; }
 
+// Self telemetry returns only push 0x8B. Remote telemetry also has a normal reply.
+inline bool expects_reply(uint8_t command, size_t length) {
+  return !(command == 39 && length == 4);
+}
+
 enum class PauseStep { TAKE_CONTROL, WAIT, FINISH_FRAME, RECONNECT };
 
 inline PauseStep pause_step(bool writing, bool partial, bool pending, bool flushed, uint32_t elapsed) {

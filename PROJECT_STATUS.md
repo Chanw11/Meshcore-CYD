@@ -31,3 +31,5 @@ Alpha.12 adds menu gesture filtering. Portrait firmware linked at 1,601,817 byte
 Alpha.13 separates chat captions from message bodies. Portrait firmware linked at 1,613,625 bytes flash and 74,370 bytes static RAM. Landscape generation and host tests passed. Check wrapping and contrast on the physical panel.
 
 Alpha.14 adds shared BLE text queueing, repeat and ACK indicators and a first-boot guide. Portrait build used 1,615,509 bytes flash and 76,594 bytes static RAM. Alternate landscape generation and host suites passed. Repeat matching tests use a simulated encoder. Live radio echoes, TCP concurrency, runtime heap and display verification are pending.
+
+Alpha.15 fixes blocked sends after push-only self telemetry and adds immediate send feedback and compact emoji. Host suites and alternate landscape generation passed. Portrait linked at 1,619,089 bytes flash and 77,234 bytes static RAM. Live HA traffic, radio delivery and physical display checks remain pending.

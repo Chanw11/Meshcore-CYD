@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.15
+
+- Prevent Home Assistant self-telemetry requests from blocking queued CYD messages.
+- Show the latest queued message immediately and refresh its result in the open chat. Include the reason when a send fails.
+- Draw common emoji as monochrome icons. Simplify punctuation and use text substitutes for unsupported symbols without changing radio or archive data.
+
 ## 0.1.0-alpha.14
 
 - Queue touchscreen texts alongside HA commands without an additional integration or planned disconnection.

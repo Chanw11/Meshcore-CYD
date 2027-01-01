@@ -5,7 +5,7 @@
 In Device Builder, edit only the release line under substitutions and keep your keys, panel, MAC, PIN and Wi-Fi settings.
 
 ~~~yaml
-  meshcore_cyd_release: v0.1.0-alpha.14
+  meshcore_cyd_release: v0.1.0-alpha.15
 ~~~
 
 Save, validate, then **Install → Wirelessly**. This includes the scrolling fix from alpha.8. Leave the SD card in place. Calibrate once on the new build. No HA files or updater are required.
@@ -14,9 +14,13 @@ Save, validate, then **Install → Wirelessly**. This includes the scrolling fix
 
 The sender and local date and time appear above each message. Received messages align left and your messages align right. Tap the message body for details. Outgoing radio status appears under the bubble. A radio acceptance means the companion accepted the command. A direct-message ACK confirms receipt.
 
+Common faces, hearts, thumbs, flames, checks and the satellite dish use small monochrome icons. Some symbols appear as text, [emoji] or ?. The radio and SD archive retain the original text.
+
 ## Send from a connected terminal
 
 Tap **Write**, type and tap **Send**. The CYD queues the text directly on its BLE bridge. HA stays connected over TCP. The optional adapter is unnecessary for sends. The CYD does not submit a second copy through the HA API.
+
+The latest accepted draft appears immediately as **Queued for radio**. **Sent** means the companion accepted it. **Repeated** requires a matching transmission heard back. **Queue timed out** means the CYD never dispatched it. For **Unconfirmed**, check the other end before resending.
 
 The queue holds three waiting messages in RAM. A direct message can have one pending acknowledgment at a time. A full queue or unavailable radio leaves the draft in place. Waiting entries expire after 15 seconds. Unsent entries fail on disconnect. An interrupted transmission has unknown delivery and is never automatically retried.
 

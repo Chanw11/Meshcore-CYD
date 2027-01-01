@@ -76,6 +76,7 @@ inline const char *delivery(const std::string &state) {
   if (state == "repeated") return "Sent / Repeated";
   if (state == "delivered" || state == "ack") return "ACK received";
   if (state == "sent" || state == "accepted") return "Sent";
+  if (state == "queued") return "Queued for radio...";
   if (state == "submitted") return "Submitted";
   if (state == "failed") return "Failed";
   return "Unconfirmed";

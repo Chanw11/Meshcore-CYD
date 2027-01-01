@@ -1,5 +1,7 @@
 # Validation
 
+On hardware, leave HA connected through a self-telemetry poll. Send a short channel message and a direct text. Stay in the thread and verify the queued bubble updates without re-entry. Compare the remote copy with the SD record. Check a smile, heart, thumbs-up with skin tone, smart quotes and an unsupported emoji in the thread and chat preview.
+
 Activate a Python 3.12 virtual environment. Use local secrets.yaml populated with example values only for validation. Never install a placeholder build.
 
 ~~~sh

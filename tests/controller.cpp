@@ -2,6 +2,7 @@
 #include "../components/meshcore_controller/policy.h"
 #include "../components/meshcore_controller/tap_guard.h"
 #include <cassert>
+#include "../components/meshcore_controller/display_text.h"
 using namespace esphome::meshcore_controller;
 
 static void test_menu_gestures() {
@@ -64,6 +65,11 @@ static void test_menu_gestures() {
 }
 
 int main() {
+  assert(display_text("Hi \U0001f44d\U0001f3fd") == "Hi \ue005");
+  assert(display_text("caf\u00e9\u2026 \u2764\ufe0f") == "cafe... \ue004");
+  assert(display_text("\uf00c Sent \U0001f984") == "\uf00c Sent [emoji]");
+  assert(display_text("\xf0\x9f") == "?");
+  assert(std::string(delivery("queued")) == "Queued for radio...");
   test_menu_gestures();
   assert(budget("c0", "A\xc3\xa9") == 155);
   assert(!budget("c0", ""));

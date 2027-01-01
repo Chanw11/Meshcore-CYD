@@ -212,6 +212,12 @@ static void test_shared_sends() {
   assert(radio.send("c1", "Expire", 125, 62000, true));
   radio.tick(77000);
   assert(events.back().status == "failed" && !next(77001).len);
+  assert(events.back().info == "Queue timed out");
+  assert(radio.send("c1", "Check", 125, 77002, true));
+  assert(next(77003).len);
+  uint8_t rejected[]{1, 2};
+  radio.receive(rejected, 2, 77004);
+  assert(events.back().status == "failed" && events.back().info == "Check channel on radio");
   assert(radio.send("c1", "Lost", 126, 78000, true));
   assert(next(78001).len);
   radio.reset();
@@ -219,6 +225,8 @@ static void test_shared_sends() {
 }
 
 int main() {
+  assert(!expects_reply(39, 4));
+  assert(expects_reply(39, 36) && expects_reply(10, 1));
   test_shared_sends();
   test_radio();
   assert(pause_step(false, false, false, true, 0) == PauseStep::TAKE_CONTROL);

@@ -146,7 +146,7 @@ class Controller final : public Component, public api::CustomAPIDevice {
   void chart_(const int *values, int count, int low, int high, uint32_t color);
   Str test_channel_, node_, info_, status_, draft_, draft_key_, packet_[6];
   std::vector<const char *> replies_;
-  Record rows_[4]{}, chat_{}, detail_{};
+  Record rows_[4]{}, sending_{}, chat_{}, detail_{};
   Page page_{CHATS}, back_{CHATS};
   lv_obj_t *root_{}, *bar_{}, *list_{}, *editor_{}, *counter_{}, *shield_{};
   void go_(Page page, int offset = 0);

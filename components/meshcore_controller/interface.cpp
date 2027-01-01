@@ -3,12 +3,58 @@
 #include "esphome/components/wifi/wifi_component.h"
 #include "esphome/core/application.h"
 #include "meshcore_controller.h"
+#include "display_text.h"
 
 namespace esphome::meshcore_controller {
 using namespace meshcore_storage;
 using std::to_string;
 
 namespace {
+// Original 8x10 monochrome glyphs, in display_text() order.
+const lv_font_t *chat_font(bool small) {
+  static const uint8_t pixels[][10] = {
+      {60, 66, 129, 165, 129, 165, 153, 129, 66, 60},  // smile
+      {60, 66, 129, 219, 129, 189, 189, 153, 66, 60},  // laugh
+      {60, 66, 129, 173, 129, 165, 153, 129, 66, 60},  // wink
+      {60, 66, 129, 165, 129, 153, 165, 129, 66, 60},  // sad
+      {0, 102, 255, 255, 255, 126, 60, 24, 0, 0},     // heart
+      {8, 12, 12, 24, 222, 223, 222, 222, 220, 0},    // thumbs up
+      {0, 220, 222, 222, 223, 222, 24, 12, 12, 8},    // thumbs down
+      {16, 24, 56, 58, 126, 255, 239, 195, 102, 60},  // flame
+      {2, 5, 18, 72, 36, 146, 129, 66, 60, 24},       // dish
+      {0, 0, 1, 3, 6, 140, 216, 112, 32, 0},          // check
+  };
+  static const lv_font_fmt_txt_glyph_dsc_t glyphs[] = {
+      {}, {0, 160, 8, 10, 1, 0}, {10, 160, 8, 10, 1, 0}, {20, 160, 8, 10, 1, 0},
+      {30, 160, 8, 10, 1, 0}, {40, 160, 8, 10, 1, 0}, {50, 160, 8, 10, 1, 0},
+      {60, 160, 8, 10, 1, 0}, {70, 160, 8, 10, 1, 0}, {80, 160, 8, 10, 1, 0},
+      {90, 160, 8, 10, 1, 0}};
+  static const lv_font_fmt_txt_cmap_t map = [] {
+    lv_font_fmt_txt_cmap_t m{};
+    m.range_start = 0xe000;
+    m.range_length = 10;
+    m.glyph_id_start = 1;
+    m.type = LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY;
+    return m;
+  }();
+  static const lv_font_fmt_txt_dsc_t data = [] {
+    lv_font_fmt_txt_dsc_t d{};
+    d.glyph_bitmap = pixels[0];
+    d.glyph_dsc = glyphs;
+    d.cmaps = &map;
+    d.cmap_num = d.bpp = 1;
+    return d;
+  }();
+  static const lv_font_t icons = [] {
+    auto f = lv_font_montserrat_14;
+    f.dsc = &data;
+    return f;
+  }();
+  static const auto regular = [] { auto f = lv_font_montserrat_14; f.fallback = &icons; return f; }();
+  static const auto compact = [] { auto f = lv_font_montserrat_12; f.fallback = &icons; return f; }();
+  return small ? &compact : &regular;
+}
+
 constexpr uint32_t TILE = 0x15191F, GREEN = 0x00594B, RED = 0x792B32;
 enum Action {
   BACK = 1,
@@ -136,8 +182,8 @@ void Controller::button_(lv_obj_t *parent, int x, int y, int w, int h, const Str
   lv_obj_set_scrollable(b, false);
   auto *l = lv_label_create(b);
   lv_obj_set_style_text_color(l, lv_color_hex(neutral && !dark ? 0x101820 : 0xFFFFFF), 0);
-  if (w < 100 && label.size() >= 5) lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
-  lv_label_set_text(l, label.c_str());
+  lv_obj_set_style_text_font(l, chat_font(w < 100 && label.size() >= 5), 0);
+  lv_label_set_text(l, display_text(label).c_str());
   lv_obj_set_width(l, w - (w < 100 ? 4 : 10));
   lv_obj_set_style_text_align(l, parent != list_ && w < 200 ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
   lv_obj_set_style_text_line_space(l, 1, 0);
@@ -186,11 +232,11 @@ void Controller::message_bubble_(const Record &record, int action) {
     auto *label = lv_label_create(list_);
     lv_obj_set_pos(label, 4, y_);
     lv_obj_set_width(label, edge - 4);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(label, chat_font(true), 0);
     lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
     lv_obj_set_style_text_align(label, align, 0);
     lv_obj_set_clickable(label, false);
-    lv_label_set_text(label, text.c_str());
+    lv_label_set_text(label, display_text(text).c_str());
     lv_obj_update_layout(label);
     y_ += lv_obj_get_height(label) + 3;
   };
@@ -198,7 +244,7 @@ void Controller::message_bubble_(const Record &record, int action) {
 
   // Size short replies to their text, retaining the existing touch target height.
   lv_point_t size{};
-  lv_text_get_size(&size, record.text, &lv_font_montserrat_14, 0, 1, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  lv_text_get_size(&size, display_text(record.text).c_str(), chat_font(false), 0, 1, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
   const int width = std::clamp(int(size.x) + 18, 56, max_width);
   button_(list_, outgoing ? edge - width : 4, y_, width, 0, record.text, action, outgoing ? GREEN : TILE);
   y_ += lv_obj_get_height(lv_obj_get_child(list_, -1)) + 3;
@@ -209,6 +255,7 @@ void Controller::message_bubble_(const Record &record, int action) {
                           meta.find("Copies heard 0") == Str::npos);
     const bool confirmed = repeated || state == "accepted" || state == "sent" || state == "delivered" || state == "ack";
     Str label = repeated ? LV_SYMBOL_OK " Sent  " LV_SYMBOL_OK " Repeated" : Str(delivery(state));
+    if (state == "failed" && meta.size() > 7) label += " - " + meta.substr(7);
     if (confirmed && !repeated) label = LV_SYMBOL_OK " " + label;
     caption(label, confirmed ? accent : state == "failed" ? (on(DARK_MODE) ? 0xFF9696 : 0xA31929) : muted);
   }
@@ -257,6 +304,7 @@ void Controller::header_() {
     text = status_;
   else if (changed_)
     text = "New message / Tap Latest";
+  text = display_text(text);
   if (strcmp(lv_label_get_text(bar_), text.c_str())) lv_label_set_text(bar_, text.c_str());
 }
 
@@ -449,6 +497,10 @@ void Controller::draw_() {
           y_ += 50;
         }
       }
+    if (page_ == THREAD && !offset_ && sending_.key[0] && !strcmp(sending_.key, chat_.key)) {
+      message_bubble_(sending_, 0);
+      ++shown;
+    }
     if (!shown)
       row_(loading_         ? "Loading..."
            : filter_        ? "No more matching entries"
@@ -788,6 +840,12 @@ void Controller::send_(const Str &body) {
   }
   draft_ = body;
   if (request_("send", chat_.key, body)) {
+    sending_ = {};
+    copy_text(sending_.key, chat_.key);
+    copy_text(sending_.text, body);
+    copy_text(sending_.meta, "queued ");
+    sending_.flags = OUTGOING;
+    sending_.ts = clock_->now().is_valid() ? clock_->timestamp_now() : 0;
     draft_.clear();
     go_(THREAD);
   } else if (counter_)
